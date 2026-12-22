@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>El cel d’aquesta nit</title>
+<meta name="claude:search" content="Planetari interactiu en català amb una visita guiada pel cel de la nit. Mostra les estrelles, els planetes, la Lluna i la Via Làctia des del lloc i l’hora triats; s’hi pot arrossegar la vista, avançar el temps, buscar astres i seguir una ruta comentada. Cel fosc a pantalla completa amb perfil de muntanyes. Mapa estel·lar, carta del cel, semblant a Stellarium.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a0e1a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Marcellus&display=swap">
+<link rel="stylesheet" href="estil.css">
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="dib" tabindex="0" role="application" aria-label="Mapa del cel. Arrossega o fes servir les fletxes per mirar al voltant, més i menys per canviar el zoom."></canvas>
+
+<header>
+  <button id="bLloc" aria-expanded="false" aria-controls="pLloc"><b id="tLloc"></b><span id="tData"></span></button>
+  <nav aria-label="Eines"><claude-share></claude-share>
+    <button id="bCerca" aria-expanded="false" aria-controls="pCerca">Cerca</button>
+    <button id="bCapes" aria-expanded="false" aria-controls="pCapes">Capes</button>
+  </nav>
+</header>
+
+<section class="pop" id="pLloc" hidden aria-label="Lloc i data">
+  <label for="lloc">Lloc</label><select id="lloc"></select>
+  <div id="coords" hidden><div><label for="lat">Latitud</label><input id="lat" type="number" min="-90" max="90" step="0.01"></div><div><label for="lon">Longitud</label><input id="lon" type="number" min="-180" max="180" step="0.01"></div></div>
+  <button id="bGeo" hidden>Fes servir la meva ubicació</button>
+  <label for="quan">Data i hora del lloc</label><input id="quan" type="datetime-local">
+</section>
+<section class="pop" id="pCerca" hidden aria-label="Cerca">
+  <label for="q">Estrella, planeta o constel·lació</label><input id="q" type="search" autocomplete="off" placeholder="Per exemple, Vega">
+  <ul id="res"></ul>
+</section>
+<section class="pop" id="pCapes" hidden aria-label="Capes">
+  <div id="capes"></div>
+  <label for="qual">Foscor del cel</label><select id="qual"><option value="6.3">Muntanya, cel fosc</option><option value="4.9">Poble</option><option value="3.5">Ciutat</option></select>
+</section>
+
+<main id="panell" aria-live="polite"></main>
+
+<footer>
+  <button id="bPlay" aria-label="Accelera el temps" aria-pressed="false"></button>
+  <div id="linia"><input id="hora" type="range" min="0" max="1000" step="1" aria-label="Hora de la nit"><div id="hores" aria-hidden="true"></div></div>
+  <button id="bAra">Ara</button>
+</footer>
+<div id="vermell" hidden></div>
+<noscript><p>El planetari necessita JavaScript.</p></noscript>
+<script src="js/astronomy.browser.min.js"></script>
+<script src="js/dades.js"></script>
+<script src="js/textos.js"></script>
+<script src="js/cel-gl.js"></script>
+<script src="js/planetari.js"></script>
+</body>
+</html>

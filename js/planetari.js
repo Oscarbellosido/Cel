@@ -1,0 +1,414 @@
+"use strict";
+{
+const A=Astronomy,$=i=>document.getElementById(i),G=$("dib").getContext("2d");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const lim=(x,a,b)=>Math.max(a,Math.min(b,x)),mod=(x,n)=>((x%n)+n)%n;
+const quiet=matchMedia("(prefers-reduced-motion:reduce)");
+const num=(x,d=0)=>x.toLocaleString("ca",{maximumFractionDigits:d,minimumFractionDigits:d});
+const vec=(ra,dec)=>{const a=ra*DEG,d=dec*DEG;return[Math.cos(d)*Math.cos(a),Math.cos(d)*Math.sin(a),Math.sin(d)];};
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const MIN=6e4,HORA=36e5;
+
+// ---------- Dades ----------
+const EST=DADES.estrelles.trim().split("\n").map(l=>{const [h,ra,dec,m,bv,c,n,d]=l.split("|");return{tipus:"estrella",hip:+h,v:vec(+ra,+dec),m:+m,bv:+bv,c,nom:ESTRELLA_CA[h]||n,orig:n,des:d};});
+const HIP=new Map(EST.map(e=>[e.hip,e]));
+const DSO=PROFUND.map(([id,nom,ra,dec,m,cl,nota])=>({tipus:"dso",id,nom,v:vec(ra,dec),m,cl,nota}));
+const CON=DADES.constellacions.map(([id,la,ra,dec])=>({tipus:"con",id,nom:CONST_CA[id],la,v:vec(ra,dec)}));
+const LIN=DADES.linies.map(([id,ls])=>({id,ls:ls.map(l=>l.map(p=>vec(...p)))}));
+const COS=[{tipus:"cos",id:"Sun",nom:"Sol",col:"#fff3d6",r:11},{tipus:"cos",id:"Moon",nom:"Lluna",r:13},...Object.entries(PLANETA).map(([id,p])=>({tipus:"cos",id,...p}))];
+const cos=id=>COS.find(c=>c.id===id);
+
+// ---------- Estat ----------
+const desa=(k,v)=>{try{localStorage.setItem("cel."+k,JSON.stringify(v))}catch{}};
+const llegeix=(k,d)=>{try{return JSON.parse(localStorage.getItem("cel."+k))??d}catch{return d}};
+const CAPES=[["linies","Figures de les constel·lacions",1],["noms","Noms",1],["via","Via Làctia",1],["profund","Cúmuls, nebuloses i galàxies",1],["aire","Atmosfera i crepuscle",1],["graella","Graella d’altura i azimut",0],["ecl","Eclíptica i equador celeste",0],["vermell","Llum vermella, per no enlluernar-te",0]];
+const capa={...Object.fromEntries(CAPES.map(c=>[c[0],!!c[2]])),...llegeix("capes",{})};
+let qual=llegeix("qual",6.3),lloc=llegeix("lloc",null);
+if(!lloc||!isFinite(lloc.lat)||!isFinite(lloc.lon))lloc={nom:"Barcelona",lat:41.39,lon:2.17,tz:"Europe/Madrid"};
+let obs,T=Date.now(),viu=true,ritme=1,nit,brut=true,sel=null,mode="inici",visita=null,amagat=false;
+const vista={az:180,alt:28,fov:80};let anim=null,W=1,H=1,ins={l:0,b:0,t:0},cx=0,cy=0;
+let est={};
+
+// ---------- Temps i zones ----------
+const fmt={};const F=(k,o)=>fmt[k+lloc.tz]??=new Intl.DateTimeFormat(k==="sv"?"sv-SE":"ca",{timeZone:lloc.tz,...o});
+const hm=t=>F("hm",{hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t);
+const dataLl=t=>F("dl",{day:"numeric",month:"long"}).format(t);
+const local=t=>F("sv",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t).replace(" ","T");
+const aLes=(t,p="a")=>{const s=hm(t);return(s.startsWith("01")?`${p} la `:`${p} les `)+s.replace(/^0/,"");};
+const deLocal=s=>{const g=Date.parse(s+"Z");let t=g;for(let i=0;i<2;i++)t=g-(Date.parse(local(t)+"Z")-t);return t;};
+const AT=t=>A.MakeTime(new Date(t));
+
+// ---------- Mecànica celeste ----------
+const rot=t=>{const r=A.Rotation_EQJ_HOR(AT(t),obs).rot;return[...r[0],...r[1],...r[2]];};
+const hor=(M,v)=>[M[0]*v[0]+M[3]*v[1]+M[6]*v[2],M[1]*v[0]+M[4]*v[1]+M[7]*v[2],M[2]*v[0]+M[5]*v[1]+M[8]*v[2]];
+const altaz=h=>({alt:Math.asin(lim(h[2],-1,1))/DEG,az:mod(Math.atan2(-h[1],h[0])/DEG,360)});
+const vCos=(id,t)=>{const e=A.Equator(id,AT(t),obs,false,true),l=Math.hypot(e.vec.x,e.vec.y,e.vec.z);return{v:[e.vec.x/l,e.vec.y/l,e.vec.z/l],dist:e.dist};};
+const vObj=(o,t)=>o.tipus==="cos"?vCos(o.id,t).v:o.v;
+const on=(o,t)=>altaz(hor(rot(t),vObj(o,t)));
+const altSol=t=>on(cos("Sun"),t).alt;
+const surtPon=(id,dir,t,dies)=>{const r=A.SearchRiseSet(id,obs,dir,AT(t),dies);return r?+r.date:null;};
+
+function calculaNit(t){
+  const fosc=altSol(t)<-.83;
+  let a=fosc?surtPon("Sun",-1,t,-1.1):surtPon("Sun",-1,t,1.1);
+  let b=a&&surtPon("Sun",1,a+MIN,1.1);
+  const ok=a&&b&&b-a>HORA;
+  if(!ok){const g=deLocal(local(t-(+local(t).slice(11,13)<12?864e5:0)).slice(0,10)+"T20:00");a=g;b=g+10*HORA;}
+  const n={posta:a,sortida:b,ok,a:a-HORA,b:b+HORA,passos:[]};
+  for(let s=n.a;s<=n.b;s+=10*MIN){const M=rot(s);n.passos.push({t:s,M,sol:altaz(hor(M,vCos("Sun",s).v)).alt});}
+  let f=n.passos.filter(p=>p.sol<-12);if(f.length<6)f=n.passos.filter(p=>p.sol<-6);
+  n.fosc=f.length?[f[0].t,f.at(-1).t]:null;
+  n.astres=["Moon","Venus","Jupiter","Mars","Saturn","Mercury"].map(id=>{
+    const o=cos(id),mig=(a+b)/2,mag=A.Illumination(id,AT(mig)).mag,sostre=id==="Moon"?0:id==="Venus"||id==="Jupiter"?-4:-6;
+    if(mag>2.2)return null;
+    // La posició varia prou poc: es calcula cada hora
+    let v,k=0;const sr=[];for(const p of n.passos){if(k++%6===0)v=vCos(id,p.t).v;const h=altaz(hor(p.M,v));if(p.sol<sostre&&h.alt>5&&h.alt>alturaHoritzo(h.az))sr.push({t:p.t,...h});}
+    if(sr.length<2)return null;
+    return{o,mag,sr,de:sr[0].t,fins:sr.at(-1).t,max:sr.reduce((m,p)=>p.alt>m.alt?p:m)};
+  }).filter(Boolean);
+  n.il=A.Illumination("Moon",AT((a+b)/2)).phase_fraction;n.fase=A.MoonPhase(AT((a+b)/2));
+  n.nomFase=FASES.find(f=>n.fase<=f[0])[1];
+  return n;
+}
+
+function calcula(){
+  const M=rot(T);est.M=M;est.t=T;
+  for(const c of COS){const p=vCos(c.id,T);c.v=p.v;c.dist=p.dist;c.h=hor(M,p.v);}
+  const s=cos("Sun"),l=cos("Moon");est.sol=altaz(s.h).alt;est.dSol=s.h;est.dLlu=l.h;
+  est.il=A.Illumination("Moon",AT(T)).phase_fraction;
+  const al=altaz(l.h).alt;est.llu=lim((al+2)/14,0,1)*Math.pow(est.il,2.2)*(1-lim((est.sol+10)/8,0,1));
+  for(const c of COS)if(PLANETA[c.id]&&(!c.magT||Math.abs(c.magT-T)>6*HORA)){c.m=A.Illumination(c.id,AT(T)).mag;c.magT=T;}
+  const sol=capa.aire?est.sol:-30;
+  est.lim=qual-.8*est.llu-Math.max(0,sol+13)*.5;
+  est.via=capa.via?lim((qual-3.6)/2.7,0,1)*(1-.88*est.llu)*lim((-9-sol)/7,0,1):0;
+}
+
+// ---------- Projecció estereogràfica ----------
+function camera(){
+  const a=vista.az*DEG,h=vista.alt*DEG,ca=Math.cos(a),sa=Math.sin(a),ch=Math.cos(h),sh=Math.sin(h);
+  est.F=[ch*ca,-ch*sa,sh];est.R=[-sa,-ca,0];est.U=[-sh*ca,sh*sa,ch];
+  const w=W-ins.l,b=H-ins.b-ins.t;est.k=Math.min(w,b*1.25)/(4*Math.tan(vista.fov*DEG/4));est.cx=cx;est.cy=cy;
+}
+const pro=h=>{const d=dot(h,est.F);if(d<-.75)return null;const q=2*est.k/(1+d);return[est.cx+q*dot(h,est.R),est.cy-q*dot(h,est.U)];};
+const despro=(x,y)=>{const a=(x-est.cx)/(2*est.k),b=-(y-est.cy)/(2*est.k),r=a*a+b*b,p=[2*a/(1+r),2*b/(1+r),(1-r)/(1+r)];return[0,1,2].map(i=>p[0]*est.R[i]+p[1]*est.U[i]+p[2]*est.F[i]);};
+const visible=h=>{if(h[2]>.22)return true;const p=altaz(h);return p.alt>alturaHoritzo(p.az);};
+
+// ---------- Dibuix 2D ----------
+let etiq=[];
+function text(s,x,y,o={}){
+  G.font=`${o.pes||400} ${o.mida||15}px "Alegreya Sans",sans-serif`;
+  const w=G.measureText(s).width,al=o.al||"left",x0=al==="center"?x-w/2:x,c=[x0-3,y-10,x0+w+3,y+10];
+  if(!o.sempre&&(etiq.some(e=>e[0]<c[2]&&e[2]>c[0]&&e[1]<c[3]&&e[3]>c[1])))return;
+  etiq.push(c);G.textBaseline="middle";G.textAlign="left";G.lineWidth=3;G.strokeStyle="rgba(5,8,16,.7)";G.lineJoin="round";G.strokeText(s,x0,y);G.fillStyle=o.col||"#c9d1de";G.fillText(s,x0,y);
+}
+// Línia per arcs curts, tallada darrere de les muntanyes
+function traca(pts,horit){
+  G.beginPath();let obert=false;
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i],b=pts[i+1],n=Math.max(1,Math.ceil(Math.acos(lim(dot(a,b),-1,1))/DEG/2.5));
+    for(let j=i?1:0;j<=n;j++){
+      const t=j/n,v=[0,1,2].map(q=>a[q]+(b[q]-a[q])*t),l=Math.hypot(...v),h=horit?v.map(q=>q/l):hor(est.M,v.map(q=>q/l));
+      const p=visible(h)&&pro(h);
+      if(!p||Math.abs(p[0])>1e4||Math.abs(p[1])>1e4){obert=false;continue;}
+      obert?G.lineTo(...p):G.moveTo(...p);obert=true;
+    }
+  }
+  G.stroke();
+}
+function disc(x,y,r,c){G.beginPath();G.arc(x,y,r,0,7);G.fillStyle=c;G.fill();}
+function lluna(x,y,r){
+  const l=cos("Moon"),s=cos("Sun"),d=dot(l.h,s.h);let q=s.h.map((c,i)=>l.h[i]+(c-l.h[i]*d)*.02);const n=Math.hypot(...q);q=pro(q.map(c=>c/n));
+  const an=q?Math.atan2(q[1]-y,q[0]-x):0;
+  const g=G.createRadialGradient(x,y,r,x,y,r*4);g.addColorStop(0,`rgba(225,232,240,${.28*est.il})`);g.addColorStop(1,"rgba(225,232,240,0)");disc(x,y,r*4,g);
+  disc(x,y,r,est.sol>-6?"rgba(120,140,170,.25)":"#1b2230");
+  G.save();G.translate(x,y);G.rotate(an);
+  G.beginPath();G.arc(0,0,r,-Math.PI/2,Math.PI/2);const e=(1-2*est.il)*r;G.ellipse(0,0,Math.abs(e),r,0,Math.PI/2,-Math.PI/2,e>0);G.closePath();G.fillStyle="#f3f1e6";G.fill();G.clip();
+  const nP=pro(hor(est.M,(v=>{const w=[v[0],v[1],v[2]+.02],m=Math.hypot(...w);return w.map(c=>c/m);})(l.v)));
+  G.rotate(-an+(nP?Math.atan2(nP[1]-y,nP[0]-x)+Math.PI/2:0));
+  for(const [a,b,c,d] of [[-.3,-.42,.32,.24],[.22,-.38,.2,.17],[.42,-.12,.24,.2],[.72,-.28,.11,.14],[-.55,.05,.3,.42],[-.18,.34,.24,.16],[.62,.12,.16,.2]]){G.beginPath();G.ellipse(a*r,b*r,c*r,d*r,.2,0,7);G.fillStyle="rgba(120,126,140,.42)";G.fill();}
+  G.restore();
+}
+const mida=o=>o.r*lim(Math.pow(70/vista.fov,.45),.8,2.4);
+const nomEst=e=>e.nom||(e.des?`${e.des} ${CONST_CA[e.c]?deConst(e.c).replace(/^(del |de la |de l’|dels |de |d’)/,""):""}`.trim():`HIP ${e.hip}`);
+
+function dibuixa(){
+  const D=Math.min(devicePixelRatio||1,2),c=$("dib");if(c.width!==Math.round(W*D)||c.height!==Math.round(H*D)){c.width=Math.round(W*D);c.height=Math.round(H*D);}
+  G.setTransform(D,0,0,D,0,0);G.clearRect(0,0,W,H);etiq=[];
+  if(!pintaGL)fons2D();
+  const par=visita?.parades[visita.i],actius=par?.con||(sel?.tipus==="con"?[sel.id]:[]),nit=lim((-4-(capa.aire?est.sol:-30))/8,0,1);
+  if(capa.graella){G.lineWidth=1;G.strokeStyle="rgba(120,160,190,.28)";
+    for(let a=15;a<90;a+=15)traca([...Array(37)].map((_,i)=>{const z=i*10*DEG,h=a*DEG;return[Math.cos(h)*Math.cos(z),-Math.cos(h)*Math.sin(z),Math.sin(h)];}),true);
+    for(let z=0;z<360;z+=30)traca([0,15,30,45,60,75,89].map(a=>[Math.cos(a*DEG)*Math.cos(z*DEG),-Math.cos(a*DEG)*Math.sin(z*DEG),Math.sin(a*DEG)]),true);
+    for(let a=15;a<90;a+=15){const p=pro([Math.cos(a*DEG)*Math.cos(vista.az*DEG),-Math.cos(a*DEG)*Math.sin(vista.az*DEG),Math.sin(a*DEG)]);if(p)text(a+"°",p[0],p[1],{al:"center",mida:13,col:"#8fb0c4"});}}
+  if(capa.ecl){const cer=(e)=>[...Array(73)].map((_,i)=>{const l=i*5*DEG;return[Math.cos(l),Math.sin(l)*Math.cos(e),Math.sin(l)*Math.sin(e)];});
+    G.lineWidth=1.3;G.strokeStyle="rgba(255,190,150,.6)";traca(cer(23.44*DEG));G.strokeStyle="rgba(130,200,210,.5)";traca(cer(0));
+    const et=(e,s,col)=>{let m=null;for(const v of cer(e)){const h=hor(est.M,v),p=visible(h)&&pro(h);if(p&&p[0]>ins.l+40&&p[0]<W-90&&p[1]>90&&p[1]<H-ins.b-40){const d=Math.abs(p[0]-est.cx-90);if(!m||d<m[2])m=[...p,d];}}if(m)text(s,m[0],m[1]-13,{al:"center",mida:14,col});};
+    et(23.44*DEG,"Eclíptica","#ffbe96");et(0,"Equador celeste","#8fd0d8");}
+  if(nit>0){
+    G.globalAlpha=nit;
+    for(const l of LIN){const act=actius.includes(l.id);if(!act&&!capa.linies)continue;
+      G.lineWidth=act?2:1;G.strokeStyle=act?"rgba(214,230,246,.9)":`rgba(140,175,215,${actius.length||par?.lin.length?.16:.34})`;for(const s of l.ls)traca(s);}
+    if(par?.lin.length){G.lineWidth=2.6;G.strokeStyle="#ff8169";G.setLineDash([9,5]);for(const s of par.lin)traca(s.map(h=>HIP.get(h).v));G.setLineDash([]);}
+    G.globalAlpha=1;
+  }
+  // Punts cardinals i vents
+  const VENTS=[["N","Tramuntana"],["NE","Gregal"],["E","Llevant"],["SE","Xaloc"],["S","Migjorn"],["SO","Garbí"],["O","Ponent"],["NO","Mestral"]];
+  VENTS.forEach(([s,v],i)=>{const z=i*45*DEG,e=-1.6*DEG,p=pro([Math.cos(e)*Math.cos(z),-Math.cos(e)*Math.sin(z),Math.sin(e)]);
+    if(p&&p[0]>-40&&p[0]<W+40&&p[1]<H){text(s,p[0],p[1]+4,{al:"center",mida:i%2?16:21,pes:700,col:"#eef0ea",sempre:1});text(v,p[0],p[1]+22,{al:"center",mida:14,col:"#a9b3c4",sempre:1});}});
+  // Cossos del sistema solar
+  for(const c of [...COS].reverse()){if(c===cos("Mercury")&&c.m>3)continue;const p=visible(c.h)&&pro(c.h);if(!p||p[0]<-60||p[0]>W+60)continue;
+    const r=mida(c);if(PLANETA[c.id]&&c.m>est.lim+1.5)continue;
+    if(c.id==="Moon")lluna(...p,r);
+    else{const g=G.createRadialGradient(...p,r*.6,...p,r*(c.id==="Sun"?6:3.4));g.addColorStop(0,c.col+"99");g.addColorStop(1,c.col+"00");disc(...p,r*(c.id==="Sun"?6:3.4),g);disc(...p,r,c.col);
+      if(c.id==="Saturn"){G.beginPath();G.ellipse(...p,r*2.1,r*.6,-.35,0,7);G.strokeStyle="#f3dfae";G.lineWidth=1.3;G.stroke();}}
+    if(capa.noms)text(c.nom,p[0]+r+7,p[1],{mida:17,pes:700,col:"#fff"});else etiq.push([p[0]-r,p[1]-r,p[0]+r,p[1]+r]);}
+  if(par?.radiant&&visible(hor(est.M,par.v))){const p=pro(hor(est.M,par.v));if(p){G.lineWidth=1.6;for(let i=0;i<11;i++){const a=i*.571+.2,r1=38+i%3*16,r2=r1+34+i%4*16,g=G.createLinearGradient(p[0]+r1*Math.cos(a),p[1]+r1*Math.sin(a),p[0]+r2*Math.cos(a),p[1]+r2*Math.sin(a));g.addColorStop(0,"rgba(255,255,255,0)");g.addColorStop(1,"rgba(255,255,255,.85)");G.strokeStyle=g;G.beginPath();G.moveTo(p[0]+r1*Math.cos(a),p[1]+r1*Math.sin(a));G.lineTo(p[0]+r2*Math.cos(a),p[1]+r2*Math.sin(a));G.stroke();}}}
+  if(capa.profund)for(const d of DSO){if(d.m>est.lim+(vista.fov<45?3:.6))continue;const h=hor(est.M,d.v),p=visible(h)&&pro(h);if(!p)continue;
+    if(d.cl!=="Cúmul obert"){const r=(d.id==="LMC"?46:d.id==="M31"?22:d.id==="SMC"?26:11)*Math.pow(60/vista.fov,.7);G.save();G.translate(...p);
+      if(d.id==="M31"){const q=pro(hor(est.M,vec(12.5,42.9)));if(q)G.rotate(Math.atan2(q[1]-p[1],q[0]-p[0]));G.scale(1,.34);}
+      const g=G.createRadialGradient(0,0,0,0,0,r);g.addColorStop(0,d.cl==="Nebulosa"?"rgba(240,190,205,.6)":"rgba(225,230,240,.6)");g.addColorStop(.3,"rgba(200,210,230,.24)");g.addColorStop(1,"rgba(200,210,230,0)");disc(0,0,r,g);G.restore();if(par?.on?.dso===d.id){if(capa.noms)text(d.nom,p[0]+24,p[1]-18,{mida:15,pes:700,col:"#a5dada"});continue;}}
+    G.beginPath();G.arc(...p,6,0,7);G.setLineDash([2,3]);G.lineWidth=1.2;G.strokeStyle="rgba(150,215,215,.8)";G.stroke();G.setLineDash([]);
+    if(capa.noms&&(vista.fov<65||par?.on?.dso===d.id))text(d.nom,p[0]+11,p[1],{mida:14,col:"#a5dada"});}
+  if(capa.noms){
+    const lm=Math.min(est.lim-.4,vista.fov>100?.9:vista.fov>60?1.7:vista.fov>35?2.6:4.2);
+    for(const e of EST){if(e.m>lm)break;if(!e.nom)continue;const h=hor(est.M,e.v),p=visible(h)&&pro(h);if(p&&p[0]>0&&p[0]<W)text(e.nom,p[0]+9,p[1]+2,{mida:15,col:"#c9d1de"});}
+    if(nit>.3)for(const c of CON){const act=actius.includes(c.id);if(!act&&(vista.fov>105||!capa.linies))continue;const h=hor(est.M,c.v),p=visible(h)&&pro(h);if(p)text(c.nom,p[0],p[1],{al:"center",mida:act?18:15,pes:act?700:500,col:act?"#eaf2fb":"rgba(150,178,212,.85)"});}
+  }
+  const ob=par?.v?par:sel;
+  if(ob&&ob.tipus!=="con"){const h=hor(est.M,ob.tipus==="cos"?cos(ob.id).v:ob.v),p=pro(h);if(p){const r=ob.r?mida(ob)+9:16;G.strokeStyle="#ff8169";G.lineWidth=2;G.globalAlpha=visible(h)?1:.45;for(let i=0;i<4;i++){G.beginPath();G.arc(...p,r,i*Math.PI/2+.35,i*Math.PI/2+1.22);G.stroke();}G.globalAlpha=1;}}
+}
+function fons2D(){ // Sense WebGL2: cel pla, estrelles i horitzó
+  G.fillStyle=est.sol>-4?"#5f8fc0":est.sol>-12?"#1d2a4a":"#070b18";G.fillRect(0,0,W,H);
+  for(const e of EST){if(e.m>est.lim)break;const h=hor(est.M,e.v),p=h[2]>0&&pro(h);if(p)disc(...p,Math.max(.5,(6.5-e.m)*.42),e.bv>1.2?"#ffd2a8":e.bv<.1?"#cfe0ff":"#fff");}
+  G.beginPath();let pr=null;for(let i=-160;i<=160;i++){const a=(vista.az+i)*DEG,h=alturaHoritzo(vista.az+i)*DEG,p=pro([Math.cos(h)*Math.cos(a),-Math.cos(h)*Math.sin(a),Math.sin(h)]);if(p){pr?G.lineTo(...p):G.moveTo(...p);pr=p;}}
+  G.lineTo(W*3,H*4);G.lineTo(-W*2,H*4);G.fillStyle="#04070d";G.fill();
+}
+
+// ---------- Vista ----------
+let pintaGL=null;
+try{pintaGL=creaGL($("gl"),EST,DADES.viaLactia,()=>brut=true);}catch(e){console.error(e);}
+$("gl").addEventListener("webglcontextlost",e=>{e.preventDefault();pintaGL=null;brut=true;});
+$("gl").addEventListener("webglcontextrestored",()=>{pintaGL=creaGL($("gl"),EST,DADES.viaLactia,()=>brut=true);brut=true;});
+
+function mides(salta){
+  W=innerWidth;H=innerHeight;const r=$("panell").getBoundingClientRect(),est=W<760;
+  ins={l:est?0:r.right,b:est?H-r.top:82,t:60};mides.x=ins.l+(W-ins.l)/2;mides.y=ins.t+(H-ins.b-ins.t)/2;
+  if(salta||quiet.matches){cx=mides.x;cy=mides.y;}brut=true;
+}
+function vola(az,alt,fov,t=T,dur=2600){
+  alt=lim(alt,-10,89);
+  if(quiet.matches){Object.assign(vista,{az,alt,fov});T=t;brut=true;ui();return;}
+  anim={i:performance.now(),dur,a:{...vista,T},b:{az:vista.az+mod(az-vista.az+180,360)-180,alt,fov,T:t}};
+}
+function miraA(o,fov=vista.fov,t=T){const p=on(o,t);vola(p.az,Math.max(p.alt,Math.min(fov*.3,28)),fov,t);}
+
+let ult=0,ultD=0,ultUI=0;
+function quadre(ara){
+  requestAnimationFrame(quadre);
+  const dt=Math.min(ara-ult,100);ult=ara;
+  if(anim){const u=lim((ara-anim.i)/anim.dur,0,1),e=u<.5?4*u**3:1-(-2*u+2)**3/2;for(const k of ["az","alt","fov"])vista[k]=anim.a[k]+(anim.b[k]-anim.a[k])*e;
+    vista.fov+=Math.sin(Math.PI*u)*lim(Math.abs(anim.b.az-anim.a.az)*.12,0,22);if(anim.b.T!==anim.a.T)T=anim.a.T+(anim.b.T-anim.a.T)*e;if(u===1){vista.az=mod(vista.az,360);anim=null;ui();}brut=true;}
+  else if(ritme>1){T+=dt*ritme;if(T>=nit.b){T=nit.b;atura();}brut=true;}
+  else if(viu&&Math.abs(Date.now()-T)>2000){T=Date.now();if(T>nit.b)nit=calculaNit(T),liniaNit();brut=true;}
+  if(Math.abs(cx-mides.x)+Math.abs(cy-mides.y)>.3){const q=1-Math.exp(-dt/130);cx+=(mides.x-cx)*q;cy+=(mides.y-cy)*q;brut=true;}
+  if(visita?.auto&&!anim&&!parla.actiu&&ara>visita.fi)visita.i<visita.parades.length-1?parada(visita.i+1):autoVisita(false);
+  if(document.hidden)return;
+  if(brut){if(est.t!==T||brut==="tot")calcula();camera();dibuixa();}
+  if(pintaGL&&(brut||(!quiet.matches&&ara-ultD>45))){ultD=ara;pintaGL({...est,W,H,aire:capa.aire?1:0,sol:capa.aire?est.sol:-30,temps:quiet.matches?0:ara/1000%1000+.01,creix:lim(Math.pow(75/vista.fov,.35),.85,1.7)*lim(Math.min(W,H)/800,.8,1.15)});}
+  if(brut&&ara-ultUI>120){ultUI=ara;ui();}
+  brut=false;
+}
+const tot=()=>brut="tot";
+
+// ---------- Interfície ----------
+const RUMB=["al nord","al nord-est","a l’est","al sud-est","al sud","al sud-oest","a l’oest","al nord-oest"];
+const rumb=az=>RUMB[Math.round(mod(az,360)/45)%8];
+function comTrobar(p){
+  if(p.alt>75)return"Mira <b>gairebé dalt de tot</b>, al zenit.";
+  const n=Math.max(1,Math.round(p.alt/10));
+  return`Mira <b>${rumb(p.az)}</b>, a uns ${Math.round(p.alt)}° d’altura: ${n===1?"un puny":n+" punys"} amb el braç estirat des de l’horitzó.`;
+}
+function ui(){
+  $("tLloc").textContent=lloc.nom;$("tData").textContent=`${dataLl(T)}, ${hm(T)}`;
+  $("hora").value=(T-nit.a)/(nit.b-nit.a)*1000;$("hora").setAttribute("aria-valuetext",hm(T));
+  $("bAra").classList.toggle("viu",viu);$("bAra").disabled=viu;
+  if(document.activeElement!==$("quan"))$("quan").value=local(T);
+  if(mode==="info"&&sel&&!anim)dades();
+}
+function liniaNit(){
+  const C=[[6,"#7fa9cf"],[0,"#d98f72"],[-6,"#6d5470"],[-12,"#263257"],[-18,"#0b1124"]],hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+  const col=s=>{if(s>=6)return C[0][1];if(s<=-18)return C[4][1];const i=C.findIndex(c=>s>=c[0]),[a,x]=C[i-1],[b,y]=C[i],t=(a-s)/(a-b),p=hex(x),q=hex(y);return`rgb(${p.map((v,j)=>Math.round(v+(q[j]-v)*t))})`;};
+  const n=nit.passos.length-1;$("linia").style.setProperty("--nit",`linear-gradient(90deg,${nit.passos.map((p,i)=>`${col(p.sol)} ${(i/n*100).toFixed(1)}%`).join()})`);
+  const cada=innerWidth<760?3:nit.b-nit.a>13*HORA?2:1,o=[];for(let t=Math.ceil(nit.a/HORA)*HORA;t<nit.b;t+=HORA){const h=+hm(t).slice(0,2),p=(t-nit.a)/(nit.b-nit.a)*100;if(h%cada===0&&p>2&&p<98)o.push(`<span style="left:${p}%">${h} h</span>`);}
+  $("hores").innerHTML=o.join("");
+}
+const pct=t=>(t-nit.posta)/(nit.sortida-nit.posta)*100;
+function quanEsVeu(a){const ini=a.de-nit.posta<75*MIN,fi=nit.sortida-a.fins<75*MIN;return ini&&fi?"tota la nit":ini?`fins ${aLes(a.fins)}`:fi?`des ${aLes(a.de,"de")}`:`${hm(a.de)}–${hm(a.fins)}`;}
+const llista=x=>x.length<2?x.join(""):x.slice(0,-1).join(", ")+(/^i/i.test(x.at(-1))?" i ":" i ")+x.at(-1);
+function inici(){
+  mode="inici";visita=null;sel=null;parla.para();
+  const mateixa=Date.now()<nit.b&&Date.now()>nit.posta-20*HORA,pl=nit.astres.filter(a=>a.o.id!=="Moon"),llu=nit.astres.find(a=>a.o.id==="Moon"),pj=pluja();
+  const d1=dataLl(nit.posta),frase=[];
+  frase.push(nit.ok?`El Sol es pon ${aLes(nit.posta)} i surt ${aLes(nit.sortida)}.`:"En aquesta data i latitud el Sol no fa un cicle normal de dia i nit.");
+  frase.push(pl.length?`${pl.length>1?"Es veuen":"Es veu"} a ull nu ${llista(pl.map(a=>a.o.nom))}.`:"Cap planeta no es veu bé a ull nu.");
+  if(nit.il>.6&&llu)frase.push("La Lluna farà molta llum i amagarà les estrelles més febles.");else if(nit.il<.25)frase.push("Amb tan poca Lluna, és una bona nit per buscar la Via Làctia.");
+  if(pj)frase.push(`També hi ha estels fugaços: els ${pj[0]}.`);
+  if(!nit.fosc)frase.push("No s’arriba a fer prou fosc per fer la visita: prova una altra data.");
+  const ara=viu&&est.sol<-8;
+  $("panell").innerHTML=`<h1>${mateixa?"El cel d’aquesta nit":"El cel del "+esc(d1)}</h1><p>${frase.join(" ")}</p>
+  <div class="fila"><button class="pri" id="tNit"${nit.fosc?"":" disabled"}>Comença la visita guiada</button>${ara?'<button id="tAra">Només el que es veu ara</button>':""}</div>
+  ${nit.astres.length?`<ul class="astres">${nit.astres.map((a,i)=>`<li><button data-i="${i}"><b>${a.o.id==="Moon"?esc(nit.nomFase)+`, ${Math.round(nit.il*100)}%`:a.o.nom}</b><span>${quanEsVeu(a)}</span><i><s style="left:${lim(pct(a.de),0,100)}%;right:${lim(100-pct(a.fins),0,100)}%"></s></i></button></li>`).join("")}</ul>`:""}`;
+  $("tNit").onclick=()=>comenca(false);if(ara)$("tAra").onclick=()=>comenca(true);
+  $("panell").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const a=nit.astres[b.dataset.i],h=altaz(cos(a.o.id).h);if(est.sol<-4&&h.alt>5)tria(a.o,true);else{manual();tria(a.o,true,Math.round(a.max.t));}});
+  $("panell").scrollTop=0;mides();
+}
+function tria(o,vola_,t=T){
+  sel=o;visita=null;parla.para();mode="info";tria.t=null;
+  $("panell").innerHTML=`<div class="cap"><span>${{estrella:"Estrella",con:"Constel·lació",dso:esc(o.cl||""),cos:o.id==="Sun"?"Estrella":o.id==="Moon"?"Satèl·lit de la Terra":"Planeta"}[o.tipus]}</span><button id="tanca">Tanca</button></div><h2>${esc(o.tipus==="estrella"?nomEst(o):o.nom)}</h2><div id="dades"></div><button id="centra">Centra’l a la vista</button>`;
+  $("tanca").onclick=inici;$("centra").onclick=()=>miraA(o);
+  T===t?0:tria.t=t;dades(t);mides();$("panell").scrollTop=0;
+  if(vola_)miraA(o,o.tipus==="con"?Math.min(vista.fov,58):Math.min(vista.fov,48),t);brut=true;
+}
+function dades(t=T){
+  const o=sel,k=Math.floor(t/MIN);if(dades.k===k&&dades.o===o&&$("dades").innerHTML)return;dades.k=k;dades.o=o;
+  const p=on(o,t),f=[],amagat=p.alt<=alturaHoritzo(p.az);let nota=o.nota||CURIOSITAT[o.hip]||"";
+  f.push(["Posició ara",p.alt<0?"sota l’horitzó":`${Math.round(p.alt)}° d’altura, ${rumb(p.az)}`]);
+  if(o.tipus==="estrella"){if(o.des)f.push(["Designació",`${o.des} ${o.c}`]);if(CONST_CA[o.c])f.push(["Constel·lació",CONST_CA[o.c]]);if(DIST[o.hip])f.push(["Distància",`uns ${num(DIST[o.hip],DIST[o.hip]%1?1:0)} anys llum`]);}
+  if(o.tipus==="con"){f.push(["Nom llatí",o.la.replace(/ Ca(put|uda)$/,"")]);const b=EST.find(e=>e.c===o.id);if(b)f.push(["Més brillant",nomEst(b)]);}
+  if(o.tipus==="dso")f.push(["Catàleg",o.id==="Hyades"?"Mel 25":o.id]);
+  if(o.tipus==="cos"){const v=vCos(o.id,t);if(o.id!=="Sun"){const e=A.Equator(o.id,AT(t),obs,false,true),c=A.Constellation(e.ra,e.dec).symbol;f.push(["Constel·lació",CONST_CA[c]]);}
+    f.push(["Distància",o.id==="Moon"?`${num(v.dist*149597870.7/1000)} milers de km`:`${num(v.dist*149.5978707)} milions de km`]);
+    if(o.id==="Moon"){const i=A.Illumination("Moon",AT(t)).phase_fraction,fa=A.MoonPhase(AT(t));f.push(["Fase",FASES.find(x=>fa<=x[0])[1]],["Part il·luminada",Math.round(i*100)+"%"]);}else if(o.id!=="Sun")f.push(["Magnitud",num(A.Illumination(o.id,AT(t)).mag,1)]);
+    if(o.txt)nota=o.txt;if(o.id==="Sun")nota="No miris mai el Sol directament, i encara menys amb prismàtics o telescopi.";}
+  else if(o.m!=null)f.push(["Magnitud",num(o.m,1)]);
+  // Sortida, pas pel meridià i posta de les properes 24 h
+  if(o.tipus!=="con"){let s=null,q=null,mx=null,ant=null;const z0=o.id==="Sun"||o.id==="Moon"?-.83:-.57;for(let i=0;i<=144;i++){const u=t+i*10*MIN,a=(o.tipus==="cos"&&i%12===0||!dades.v?dades.v=vObj(o,u):dades.v,altaz(hor(rot(u),dades.v)).alt);if(ant!=null){const z=u-10*MIN*(a-z0)/(a-ant);if(ant<z0&&a>=z0&&!s)s=z;if(ant>=z0&&a<z0&&!q)q=z;}if(!mx||a>mx[0])mx=[a,u];ant=a;}dades.v=null;
+    if(!s&&!q)f.push(["Avui",mx[0]>0?"no es pon mai":"no surt en aquesta latitud"]);else{if(s)f.push(["Surt",hm(s)]);f.push(["Punt més alt",`${hm(mx[1])}, ${Math.round(mx[0])}°`]);if(q)f.push(["Es pon",hm(q)]);}}
+  $("dades").innerHTML=`<dl>${f.map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join("")}</dl>${nota?`<p>${esc(nota)}</p>`:""}${p.alt>=0&&!amagat?`<p class="com">${comTrobar(p)}</p>`:""}`;
+}
+
+// ---------- Visita guiada ----------
+function pluja(){const mig=(nit.posta+nit.sortida)/2,any=+local(mig).slice(0,4);
+  for(const p of PLUGES)for(const y of [any-1,any,any+1]){const d=(mig-Date.UTC(y,p[1]-1,p[2]+1))/864e5;if(d>=-p[3]-.5&&d<=p[4]+.5)return[...p,Math.round(d)];}return null;}
+function resol(on_){return on_.hip?HIP.get(on_.hip):on_.dso?DSO.find(d=>d.id===on_.dso):{v:vec(on_.ra,on_.dec)};}
+function munta(nomes){
+  const [a,b]=nomes?[T,T]:nit.fosc,mostres=nomes?[{t:T,M:rot(T)}]:nit.passos.filter(p=>p.t>=a&&p.t<=b),pr=[],durada=Math.max(b-a,1);
+  // L’hora de cada parada: la primera en què l’astre ja és prou amunt
+  const millor=(v,min)=>{let m=null;for(const p of mostres){const h=altaz(hor(p.M,v)),pt=Math.min(h.alt,42);if(h.alt>=Math.max(min,alturaHoritzo(h.az)+3)&&(!m||pt>m.pt+.5))m={t:p.t,pt,alt:h.alt};}return m;};
+  for(const x of nit.astres){
+    let m=null;if(nomes){const h=altaz(cos(x.o.id).h);if(h.alt>6)m={t:T};}
+    else{const f=x.sr.filter(p=>p.t>=a&&p.t<=b);for(const p of f.length?f:x.sr){const pt=Math.min(p.alt,38);if(!m||pt>m.pt+.5)m={t:p.t,pt};}}
+    if(!m)continue;
+    if(x.o.id==="Moon"){const cr=nit.fase<180;pr.push({tit:nit.nomFase==="Lluna plena"?"La Lluna plena":`La Lluna, ${nit.nomFase.replace("Lluna ","").toLowerCase()}`,cos:"Moon",t:m.t,con:[],lin:[],camp:40,
+      txt:(nit.il>.96?"Il·luminada gairebé del tot, la Lluna mostra bé els «mars», planes fosques de lava solidificada. ":`Té el ${Math.round(nit.il*100)}% de la cara il·luminat, i nit rere nit ${cr?"en veurem més":"en veurem menys"}. Al límit entre la llum i l’ombra hi ressalten els cràters: mira-la amb prismàtics. `)+(nit.il>.6?"Fa tanta llum que tapa les estrelles més febles i la Via Làctia.":"La claror tènue de la part fosca és llum del Sol reflectida per la Terra.")});}
+    else{const e=A.Equator(x.o.id,AT(m.t),obs,false,true),c=A.Constellation(e.ra,e.dec).symbol,mi=Math.round(e.dist*499.005/60);
+      pr.push({tit:x.o.nom,cos:x.o.id,t:m.t,con:[c],lin:[],camp:48,txt:`${x.o.txt} Aquesta nit és a la constel·lació ${deConst(c)} i la seva llum triga ${mi} minuts a arribar-nos.`});}
+  }
+  const pj=pluja();if(pj){const v=vec(pj[5],pj[6]);let m=null;for(const p of mostres){const h=altaz(hor(p.M,v)).alt;if(h>15&&(!m||h>m.h))m={t:p.t,h};}
+    if(m)pr.push({tit:`Els ${pj[0]}, estels fugaços`,v,radiant:1,t:m.t,con:[],lin:[],camp:70,txt:`Tots semblen sortir d’aquest punt, el radiant, però poden aparèixer arreu del cel. ${pj[8]} ${pj[9]===0?"Aquesta nit és a prop del màxim":pj[9]<0?`El màxim arriba d’aquí a ${-pj[9]===1?"un dia":-pj[9]+" dies"}`:`El màxim va ser fa ${pj[9]===1?"un dia":pj[9]+" dies"}`}: en condicions ideals, uns ${pj[7]} per hora en el màxim, a la pràctica força menys.${nit.il>.6?" Aquesta nit la Lluna hi juga en contra.":""}`});}
+  const can=PARADES.map(p=>{const o=resol(p.on),m=millor(o.v,p.min);return m&&{...p,v:o.v,t:m.t,nota:p.p+m.alt/200-(m.t-a)/HORA*.05};}).filter(Boolean).sort((x,y)=>y.nota-x.nota).slice(0,nomes?6:7);
+  pr.push(...can);
+  // A igual hora, primer el que es pondrà abans
+  const despres=p=>p.dp??=on(p.cos?cos(p.cos):p,p.t+2.5*HORA).alt;
+  pr.sort((x,y)=>x.t-y.t||despres(x)-despres(y));
+  // Repartim les coincidències perquè el cel avanci a poc a poc
+  if(!nomes)for(let i=1;i<pr.length;i++)if(pr[i].t<pr[i-1].t+15*MIN){const t=pr[i-1].t+15*MIN,o=pr[i].cos?cos(pr[i].cos):pr[i];if(t<b&&on(o,t).alt>Math.max(12,pr[i].min||0))pr[i].t=t;}
+  pr.sort((x,y)=>x.t-y.t);
+  const nord=lloc.lat>=0,n=pr.length;
+  pr.unshift({tit:nomes?"Què es veu ara mateix":"Comencem quan es fa fosc",t:nomes?T:Math.min(a,pr[0]?.t??a),con:[],lin:[],camp:95,gir:nord?180:0,intro:1,
+    txt:`Farem ${n} ${n===1?"parada":"parades"}${nomes?" sense moure el rellotge":" i el temps avançarà del vespre a l’alba"}. Ara mires cap al ${nord?"sud":"nord"}: l’est, on els astres surten, és a ${nord?"l’esquerra":"la dreta"}, i l’oest, on es ponen, a ${nord?"la dreta":"l’esquerra"}. Si surts a fora, dona vint minuts als ulls perquè s’acostumin a la foscor.`});
+  pr.push({tit:"Ara et toca a tu",t:pr.at(-1).t,con:[],lin:[],camp:105,gir:nord?180:0,intro:1,txt:"Arrossega el cel per mirar al voltant, toca qualsevol astre per saber què és i mou la barra de baix per veure com gira la nit. A fora, la llum vermella de «Capes» t’ajudarà a conservar la visió nocturna."});
+  return pr;
+}
+function manual(){viu=false;atura();}
+function comenca(nomes){tancaPops();const abans=T;visita={parades:munta(nomes),i:0,auto:false,fi:0,abans};manual();sel=null;mode="visita";parada(0);}
+function parada(i){
+  const v=visita,p=v.parades[i];v.i=i;parla.para();
+  const o=p.cos?cos(p.cos):p;
+  $("panell").innerHTML=`<div class="cap"><span>${i+1} de ${v.parades.length}, ${aLes(p.t)}</span><button id="surt">Surt de la visita</button></div>
+  <div class="punts">${v.parades.map((q,j)=>`<button data-j="${j}" aria-label="${esc(q.tit)}" title="${esc(q.tit)}"${j===i?' aria-current="step"':j<i?' class="fet"':""}></button>`).join("")}</div>
+  <h2>${esc(p.tit)}</h2><p>${esc(p.txt)}</p>${p.intro?"":`<p class="com">${comTrobar(on(o,p.t))}</p>`}
+  <div class="fila"><button id="ant"${i?"":" disabled"}>Enrere</button><button id="auto" aria-pressed="${v.auto}">${v.auto?"Pausa":"Automàtic"}</button>${parla.veu?`<button id="veu" aria-pressed="${parla.on}">Veu</button>`:""}<button class="pri" id="seg">${i<v.parades.length-1?"Següent":"Acaba"}</button></div>`;
+  $("surt").onclick=inici;$("ant").onclick=()=>parada(i-1);$("seg").onclick=segueix;$("auto").onclick=()=>autoVisita(!v.auto);
+  if($("veu"))$("veu").onclick=()=>{parla.on=!parla.on;$("veu").setAttribute("aria-pressed",parla.on);parla.on?parla.digues(p):parla.para();};
+  $("panell").querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>parada(+b.dataset.j));
+  $("panell").scrollTop=0;mides();v.fi=performance.now()+4000+p.txt.length*62;
+  if(p.intro)vola(p.gir,30,p.camp,p.t);else miraA(o,p.camp,p.t);
+  if(parla.on)parla.digues(p);
+}
+function segueix(){visita.i<visita.parades.length-1?parada(visita.i+1):inici();}
+function autoVisita(x){visita.auto=x;visita.fi=performance.now()+(x?3500:0);const b=$("auto");b.textContent=x?"Pausa":"Automàtic";b.setAttribute("aria-pressed",x);}
+// Lectura en veu alta, només si el navegador té una veu catalana
+const parla={veu:null,on:false,actiu:false,
+  para(){this.actiu=false;try{speechSynthesis.cancel()}catch{}},
+  digues(p){this.para();const u=new SpeechSynthesisUtterance(p.tit+". "+p.txt);u.voice=this.veu;u.lang="ca-ES";u.rate=.96;this.actiu=true;u.onend=u.onerror=()=>{if(this.u===u){this.actiu=false;if(visita)visita.fi=performance.now()+1500;}};this.u=u;speechSynthesis.speak(u);},
+  busca(){try{this.veu=speechSynthesis.getVoices().find(v=>/^ca\b/i.test(v.lang))||null}catch{}}};
+parla.busca();try{speechSynthesis.addEventListener("voiceschanged",()=>parla.busca())}catch{}
+
+// ---------- Controls ----------
+function atura(){ritme=1;$("bPlay").setAttribute("aria-pressed","false");$("bPlay").setAttribute("aria-label","Accelera el temps");}
+$("bPlay").onclick=()=>{if(ritme>1){atura();ui();return;}if(visita?.auto)autoVisita(false);if(anim)T=anim.b.T,anim=null;viu=false;if(T>=nit.b-MIN||T<nit.a)T=nit.a;ritme=900;$("bPlay").setAttribute("aria-pressed","true");$("bPlay").setAttribute("aria-label","Atura el temps");ui();};
+$("hora").oninput=e=>{manual();anim=null;if(visita?.auto)autoVisita(false);T=Math.round(nit.a+e.target.value/1000*(nit.b-nit.a));tot();ui();};
+$("bAra").onclick=()=>{atura();anim=null;viu=true;posaT(Date.now());};
+function posaT(t){T=t;nit=calculaNit(T);liniaNit();calcula();sel?(ui(),dades()):inici();tot();ui();}
+const POPS=[["bLloc","pLloc"],["bCerca","pCerca"],["bCapes","pCapes"]];
+function tancaPops(ex){for(const [b,p] of POPS)if(p!==ex){$(p).hidden=true;$(b).setAttribute("aria-expanded","false");}}
+for(const [b,p] of POPS)$(b).onclick=()=>{tancaPops(p);const o=$(p).hidden;$(p).hidden=!o;$(b).setAttribute("aria-expanded",o);if(o&&p==="pCerca"){$("q").value="";cerca();$("q").focus();}};
+$("lloc").innerHTML=LLOCS.map(l=>`<option>${l[0]}</option>`).join("")+'<option value="*">Altres coordenades</option>';
+function posaLloc(l){lloc=l;desa("lloc",l);obs=new A.Observer(l.lat,l.lon,0);const c=LLOCS.some(x=>x[0]===l.nom);$("lloc").value=c?l.nom:"*";$("coords").hidden=c;$("lat").value=l.lat;$("lon").value=l.lon;}
+const zona=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+const canvia=l=>{posaLloc(l);sel=visita=null;posaT(T);};
+$("lloc").onchange=e=>{const l=LLOCS.find(x=>x[0]===e.target.value);l?canvia({nom:l[0],lat:l[1],lon:l[2],tz:l[3]||"Europe/Madrid"}):canvia({...lloc,nom:"Coordenades pròpies",tz:zona()});};
+$("lat").onchange=$("lon").onchange=()=>{const a=parseFloat($("lat").value),b=parseFloat($("lon").value);if(isFinite(a)&&isFinite(b))canvia({nom:"Coordenades pròpies",lat:lim(a,-89.9,89.9),lon:lim(b,-180,180),tz:zona()});};
+if(self===top&&navigator.geolocation&&isSecureContext){$("bGeo").hidden=false;$("bGeo").onclick=()=>{$("bGeo").textContent="Buscant…";navigator.geolocation.getCurrentPosition(p=>{$("bGeo").textContent="Fes servir la meva ubicació";canvia({nom:"La meva ubicació",lat:+p.coords.latitude.toFixed(2),lon:+p.coords.longitude.toFixed(2),tz:zona()});},()=>$("bGeo").textContent="No s’ha pogut obtenir la ubicació");};}
+$("quan").onchange=e=>{const t=deLocal(e.target.value);if(isFinite(t)&&t>-6e12&&t<8e12){manual();anim=null;visita=null;posaT(t);}};
+$("capes").innerHTML=CAPES.map(([k,n])=>`<label for="c-${k}"><input type="checkbox" id="c-${k}"${capa[k]?" checked":""}>${n}</label>`).join("");
+const vermell=()=>$("vermell").hidden=!capa.vermell;vermell();
+CAPES.forEach(([k])=>$("c-"+k).onchange=e=>{capa[k]=e.target.checked;desa("capes",capa);vermell();tot();});
+$("qual").value=qual;$("qual").onchange=e=>{qual=+e.target.value;desa("qual",qual);tot();};
+const pla=s=>s.normalize("NFD").replace(/[\u0300-\u036f·’']/g,"").toLowerCase();
+const INDEX=[...COS,...CON.filter((c,i)=>CON.findIndex(d=>d.id===c.id)===i),...DSO,...EST.filter(e=>e.nom)].map(o=>({o,n:o.nom,k:[o.nom,o.orig,o.la,o.tipus==="dso"?o.id:""].filter(Boolean).map(pla)}));
+function cerca(){
+  const q=pla($("q").value.trim()),r=q?INDEX.map(x=>({x,s:Math.min(...x.k.map(k=>k.startsWith(q)?0:k.includes(" "+q)?1:k.includes(q)?2:9))})).filter(r=>r.s<9).sort((a,b)=>a.s-b.s).slice(0,8).map(r=>r.x):["Moon","Jupiter","Saturn"].map(i=>INDEX.find(x=>x.o.id===i));
+  $("res").innerHTML=r.map((x,i)=>`<li><button data-i="${i}">${esc(x.n)}<span>${{cos:x.o.id==="Sun"||x.o.id==="Moon"?"":"planeta",con:"constel·lació",dso:"cel profund",estrella:"estrella"}[x.o.tipus]}</span></button></li>`).join("")||"<li>No hi ha cap astre amb aquest nom.</li>";
+  $("res").querySelectorAll("button").forEach((b,i)=>b.onclick=()=>{tancaPops();tria(r[i].o,true);});
+}
+$("q").oninput=cerca;$("q").onkeydown=e=>{if(e.key==="Enter")$("res").querySelector("button")?.click();};
+
+// Arrossegar, pessigar, roda i toc
+const D=$("dib"),dits=new Map();let mogut=0,sep=0;
+const zoom=(f,x,y)=>{anim=null;const v=lim(vista.fov*f,8,150);camera();const a=x!=null&&altaz(despro(x,y));vista.fov=v;if(a){camera();const b=altaz(despro(x,y));if(vista.alt<75){vista.az=mod(vista.az+mod(a.az-b.az+180,360)-180,360);vista.alt=lim(vista.alt+a.alt-b.alt,-12,89);}}brut=true;};
+D.onpointerdown=e=>{tancaPops();D.setPointerCapture(e.pointerId);dits.set(e.pointerId,[e.clientX,e.clientY]);mogut=dits.size>1?99:0;sep=0;};
+D.onpointermove=e=>{const a=dits.get(e.pointerId);if(!a)return;const b=[e.clientX,e.clientY];
+  if(dits.size===2){dits.set(e.pointerId,b);const [p,q]=[...dits.values()],s=Math.hypot(p[0]-q[0],p[1]-q[1]);if(sep)zoom(sep/s,(p[0]+q[0])/2,(p[1]+q[1])/2);sep=s;return;}
+  mogut+=Math.hypot(b[0]-a[0],b[1]-a[1]);if(mogut<5)return;if(anim){T=anim.b.T;anim=null;}
+  dits.set(e.pointerId,b);const g=1/(est.k*DEG);vista.az=mod(vista.az-(b[0]-a[0])*g/Math.max(.18,Math.cos(vista.alt*DEG)),360);vista.alt=lim(vista.alt+(b[1]-a[1])*g,-12,89);brut=true;};
+D.onpointerup=D.onpointercancel=e=>{if(!dits.delete(e.pointerId))return;sep=0;if(mogut<5&&e.type==="pointerup"&&!dits.size)toca(e.clientX,e.clientY,e.pointerType==="touch"?26:16);};
+D.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(lim(e.deltaY,-120,120)*.0016),e.clientX,e.clientY);},{passive:false});
+function toca(x,y,R){
+  let m=null;const prova=(o,h,pes)=>{const p=visible(h)&&pro(h);if(!p)return;const d=Math.hypot(p[0]-x,p[1]-y)-pes;if(d<R&&(!m||d<m.d))m={d,o};};
+  for(const c of COS)prova(c,c.h,14);if(capa.profund)for(const d of DSO)if(d.m<est.lim+(vista.fov<45?3:.6))prova(d,hor(est.M,d.v),5);
+  for(const e of EST){if(e.m>est.lim)break;prova(e,hor(est.M,e.v),(5-e.m)*1.8);}
+  if(m)tria(m.o,false);else if(mode==="info")inici();
+}
+addEventListener("keydown",e=>{
+  if(e.key==="Escape"){tancaPops();return;}
+  if(/INPUT|SELECT/.test(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;
+  const d=vista.fov*.08;
+  if(e.key==="+"||e.key==="=")zoom(.85);else if(e.key==="-")zoom(1.18);
+  else if(visita&&e.key==="ArrowRight"&&e.target!==D){segueix();}
+  else if(visita&&e.key==="ArrowLeft"&&e.target!==D){if(visita.i)parada(visita.i-1);}
+  else if(e.key.startsWith("Arrow")&&(e.target===D||e.target===document.body)){anim=null;if(e.key==="ArrowLeft")vista.az=mod(vista.az-d,360);if(e.key==="ArrowRight")vista.az=mod(vista.az+d,360);if(e.key==="ArrowUp")vista.alt=lim(vista.alt+d,-12,89);if(e.key==="ArrowDown")vista.alt=lim(vista.alt-d,-12,89);brut=true;e.preventDefault();}
+});
+addEventListener("resize",()=>{mides(true);liniaNit();});
+const ro=new ResizeObserver(()=>mides());ro.observe($("panell"));
+document.fonts?.ready.then(()=>brut=true);
+
+// ---------- Arrencada ----------
+posaLloc(lloc);nit=calculaNit(T);
+// De dia, obrim el cel d’aquesta nit quan ja és fosc
+if(altSol(T)>-8&&nit.fosc){viu=false;T=T>nit.fosc[1]?T:nit.fosc[0]+45*MIN;}
+if(lloc.lat<0)vista.az=0;
+{const m=nit.astres.map(a=>({a,h:on(a.o,T)})).filter(x=>x.h.alt>8&&x.h.alt<65&&x.a.o.id!=="Moon")[0];const o=on(HIP.get(26311),T);if(o.alt>15&&lloc.lat>0)vista.az=o.az,vista.alt=lim(o.alt*.65,22,30);else if(m)vista.az=m.h.az;}
+liniaNit();calcula();inici();mides(true);ui();requestAnimationFrame(quadre);
+}
