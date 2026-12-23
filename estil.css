@@ -1,3 +1,7 @@
+@font-face{font-family:"Alegreya Sans";font-weight:400;font-display:swap;src:url(tipus/alegreya-sans-400.woff2) format("woff2")}
+@font-face{font-family:"Alegreya Sans";font-weight:500;font-display:swap;src:url(tipus/alegreya-sans-500.woff2) format("woff2")}
+@font-face{font-family:"Alegreya Sans";font-weight:700;font-display:swap;src:url(tipus/alegreya-sans-700.woff2) format("woff2")}
+@font-face{font-family:Marcellus;font-weight:400;font-display:swap;src:url(tipus/marcellus-400.woff2) format("woff2")}
 :root{color-scheme:dark;--fons:#0a0e1a;--tinta:#eef0ea;--suau:#a9b3c4;--placa:#10172a;--ratlla:#2b3650;--accent:#ff8169}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -26,6 +30,7 @@ nav{display:flex;gap:8px;flex:none}
 .pop label{display:block;color:var(--suau);font-size:15px;margin-top:12px}.pop>label:first-child{margin-top:0}
 .pop select,.pop input:not([type=checkbox]){width:100%;background:var(--fons);border:1px solid var(--ratlla);border-radius:6px;padding:6px 10px}
 .pop>button{width:100%;margin-top:12px}
+#ajudaInstal{margin:12px 0 0}
 #coords{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #capes label{display:flex;align-items:center;gap:12px;margin:0;min-height:44px;color:var(--tinta);font-size:17px;cursor:pointer}
 #capes input{width:20px;height:20px;min-height:0;accent-color:var(--accent)}

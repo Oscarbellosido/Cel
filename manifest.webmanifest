@@ -1,0 +1,18 @@
+{
+  "id": "/Cel/",
+  "name": "El cel d’aquesta nit",
+  "short_name": "Cel",
+  "description": "Planetari interactiu en català amb una visita guiada pel cel de la nit.",
+  "lang": "ca",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a0e1a",
+  "theme_color": "#0a0e1a",
+  "categories": ["education"],
+  "icons": [
+    {"src": "icones/icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icones/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icones/icona-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

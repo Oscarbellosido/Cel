@@ -6,8 +6,10 @@
 <meta name="claude:search" content="Planetari interactiu en català amb una visita guiada pel cel de la nit. Mostra les estrelles, els planetes, la Lluna i la Via Làctia des del lloc i l’hora triats; s’hi pot arrossegar la vista, avançar el temps, buscar astres i seguir una ruta comentada. Cel fosc a pantalla completa amb perfil de muntanyes. Mapa estel·lar, carta del cel, semblant a Stellarium.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a0e1a">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Marcellus&display=swap">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icones/icona-192.png">
+<link rel="apple-touch-icon" href="icones/icona-180.png">
+<meta name="apple-mobile-web-app-title" content="Cel">
 <link rel="stylesheet" href="estil.css">
 </head>
 <body>
@@ -35,6 +37,8 @@
 <section class="pop" id="pCapes" hidden aria-label="Capes">
   <div id="capes"></div>
   <label for="qual">Foscor del cel</label><select id="qual"><option value="6.3">Muntanya, cel fosc</option><option value="4.9">Poble</option><option value="3.5">Ciutat</option></select>
+  <button id="bInstal" hidden>Instal·la l’aplicació</button>
+  <p id="ajudaInstal" hidden>A l’iPhone o l’iPad, obre el menú de compartir del navegador i tria «Afegir a la pantalla d’inici».</p>
 </section>
 
 <main id="panell" aria-live="polite"></main>
@@ -51,5 +55,6 @@
 <script src="js/textos.js"></script>
 <script src="js/cel-gl.js"></script>
 <script src="js/planetari.js"></script>
+<script src="js/instal.js"></script>
 </body>
 </html>

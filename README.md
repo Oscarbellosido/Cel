@@ -11,6 +11,12 @@ Obre `index.html` al navegador. No cal instal·lar ni compilar res. Per publicar
 - **Lloc i data**: ciutats dels Països Catalans i del món, o coordenades pròpies.
 - **Capes**: figures, noms, Via Làctia, graella, eclíptica, foscor del cel i llum vermella per a l’exterior.
 
+## Instal·lar-lo com a aplicació
+
+A la versió publicada, obre **Capes → Instal·la l’aplicació**. A l’iPhone i l’iPad, fes-ho des del menú de compartir, amb «Afegir a la pantalla d’inici». Un cop oberta una vegada, funciona sense connexió.
+
+Si afegeixes fitxers que calen per funcionar, posa’ls també a la llista de `sw.js`.
+
 ## Fitxers
 
 | Fitxer | Contingut |
@@ -18,6 +24,7 @@ Obre `index.html` al navegador. No cal instal·lar ni compilar res. Per publicar
 | `js/textos.js` | Noms en català, textos de les parades, pluges d’estels i llocs |
 | `js/planetari.js` | Càlculs, dibuix, visita i controls |
 | `js/cel-gl.js` | Atmosfera, estrelles i muntanyes (WebGL2) |
+| `js/instal.js`, `sw.js`, `manifest.webmanifest` | Instal·lació i mode sense connexió |
 | `js/dades.js` | Catàleg generat amb `eines/genera_dades.py` |
 
 Per afegir una parada, afegeix un element a `PARADES` a `js/textos.js`.
