@@ -28,7 +28,9 @@ const PERFIL=(()=>{
   }
   return dades;
 })();
-const alturaHoritzo=az=>{const i=Math.floor(((az%360)+360)%360*NAZ/360)%NAZ;return Math.max(PERFIL[2*i],PERFIL[2*i+1]);};
+// 1 = muntanyes senceres; gairebé 0 = horitzó pla, per veure esdeveniments molt baixos
+let relleu=1;
+const alturaHoritzo=az=>{const i=Math.floor(((az%360)+360)%360*NAZ/360)%NAZ;return relleu*Math.max(PERFIL[2*i],PERFIL[2*i+1]);};
 
 function creaGL(canvas,estrelles,imatge,avisa){
   const gl=canvas.getContext("webgl2",{alpha:false,antialias:false,powerPreference:"low-power"});
@@ -40,7 +42,7 @@ function creaGL(canvas,estrelles,imatge,avisa){
   vec3 dir(){vec2 q=(gl_FragCoord.xy*px-c)/(2.*k);float r=dot(q,q);return normalize((2.*q.x*R+2.*q.y*U+(1.-r)*F)/(1.+r));}
   float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}`;
   const cel=COMU+`
-  uniform mat3 M;uniform sampler2D via;uniform float fVia,aire;
+  uniform mat3 M;uniform sampler2D via;uniform float fVia,aire,ull;
   float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
   void main(){
     vec3 d=dir();float h=max(d.z,0.);
@@ -53,7 +55,7 @@ function creaGL(canvas,estrelles,imatge,avisa){
     float t=exp(-pow((sol+4.)/6.,2.))*aire;
     col+=t*pow(cap,2.5)*(exp(-h*7.)*vec3(.95,.36,.14)+exp(-h*2.6)*vec3(.22,.12,.16));
     col+=t*pow(1.-cap,2.)*exp(-pow((h-.16)/.1,2.))*vec3(.16,.07,.12);
-    col+=exp(-acos(clamp(dot(d,dSol),-1.,1.))*9.)*smoothstep(-3.,2.,sol)*vec3(1.,.85,.6)*aire;
+    col+=exp(-acos(clamp(dot(d,dSol),-1.,1.))*9.)*smoothstep(-3.,2.,sol)*vec3(1.,.85,.6)*aire*ull;
     float al=acos(clamp(dot(d,dLlu),-1.,1.));
     col+=llu*(vec3(.018,.028,.045)+vec3(.30,.33,.36)*exp(-al*14.)+vec3(.05,.06,.075)*exp(-al*3.));
     if(fVia>.002){
@@ -68,10 +70,10 @@ function creaGL(canvas,estrelles,imatge,avisa){
     o=vec4(col,1.);
   }`;
   const terra=COMU+`
-  uniform sampler2D perf;
+  uniform sampler2D perf;uniform float relleu;
   vec2 alt(float az){float x=fract(az/6.2831853)*${NAZ}.;int i=int(x);return mix(texelFetch(perf,ivec2(i,0),0).rg,texelFetch(perf,ivec2((i+1)%${NAZ},0),0).rg,fract(x));}
   void main(){
-    vec3 d=dir();float az=atan(-d.y,d.x),a=degrees(asin(clamp(d.z,-1.,1.)));vec2 p=alt(az);
+    vec3 d=dir();float az=atan(-d.y,d.x),a=degrees(asin(clamp(d.z,-1.,1.)));vec2 p=alt(az)*relleu;
     float w=degrees(px/k)*.7;
     float dia=smoothstep(-8.,10.,sol);
     float t=exp(-pow((sol+4.)/6.,2.));
@@ -122,10 +124,10 @@ function creaGL(canvas,estrelles,imatge,avisa){
     gl.viewport(0,0,w,h);gl.disable(gl.BLEND);
     const posa=p=>{gl.useProgram(p.p);const u=p.u;gl.uniform2f(u.c,e.cx,e.H-e.cy);gl.uniform1f(u.k,e.k);gl.uniform1f(u.px,1/esc);gl.uniform3fv(u.F,e.F);gl.uniform3fv(u.R,e.R);gl.uniform3fv(u.U,e.U);
       if(u.M)gl.uniformMatrix3fv(u.M,false,e.M);if(u.sol){gl.uniform1f(u.sol,e.sol);gl.uniform1f(u.llu,e.llu);gl.uniform3fv(u.dSol,e.dSol);gl.uniform3fv(u.dLlu,e.dLlu);}return u;};
-    let u=posa(pCel);gl.uniform1i(u.via,0);gl.uniform1f(u.fVia,e.via);gl.uniform1f(u.aire,e.aire);gl.bindVertexArray(vCel);gl.drawArrays(gl.TRIANGLES,0,3);
+    let u=posa(pCel);gl.uniform1i(u.via,0);gl.uniform1f(u.fVia,e.via);gl.uniform1f(u.aire,e.aire);gl.uniform1f(u.ull,e.ull);gl.bindVertexArray(vCel);gl.drawArrays(gl.TRIANGLES,0,3);
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     u=posa(pEst);gl.uniform2f(u.mida,e.W,e.H);gl.uniform1f(u.lim,e.lim);gl.uniform1f(u.temps,e.temps);gl.uniform1f(u.creix,e.creix);gl.bindVertexArray(vEst);gl.drawArrays(gl.POINTS,0,estrelles.length);
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    u=posa(pTer);gl.uniform1i(u.perf,1);gl.bindVertexArray(vTer);gl.drawArrays(gl.TRIANGLES,0,3);
+    u=posa(pTer);gl.uniform1i(u.perf,1);gl.uniform1f(u.relleu,relleu);gl.bindVertexArray(vTer);gl.drawArrays(gl.TRIANGLES,0,3);
   };
 }

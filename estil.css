@@ -52,6 +52,15 @@ nav{display:flex;gap:8px;flex:none}
 .astres i{grid-column:1/-1;height:5px;border-radius:3px;background:var(--fons);position:relative;overflow:hidden}
 .astres i s{position:absolute;inset-block:0;background:var(--tinta);border-radius:3px}
 .com{border-top:1px solid var(--ratlla);padding-top:12px;color:var(--suau)}.com b{color:var(--accent);font-weight:700}
+h3{font:500 15px/1.2 "Alegreya Sans",sans-serif;color:var(--suau);margin:18px 0 4px}
+.filtres{display:flex;flex-wrap:wrap;gap:6px}.filtres button{min-height:40px;padding:4px 12px;font-size:15px}
+.agenda{list-style:none;margin:0;padding:0}
+.agenda button{width:100%;display:flex;gap:14px;text-align:left;border:0;border-top:1px solid var(--ratlla);border-radius:0;background:none;padding:10px 0;line-height:1.3}
+.agenda i{font:400 24px/1 Marcellus,Georgia,serif;width:38px;flex:none;text-align:center}.agenda small,.fases small{display:block;font:400 14px/1.3 "Alegreya Sans",sans-serif;color:var(--suau)}
+.agenda span{color:var(--suau);font-size:15px}.agenda b{display:block;color:var(--tinta);font-size:17px}
+.agenda button:hover b,.agenda .gran b{color:var(--accent)}
+.fases{margin-bottom:14px}.fases{gap:6px}.fases button{flex:1 1 auto;min-width:max-content;padding-inline:7px;line-height:1.25}
+#proper{margin:14px 0 0}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 14px;font-variant-numeric:lining-nums tabular-nums}
 dt{color:var(--suau)}dd{margin:0;text-align:right}
 .punts{display:flex;gap:4px;margin:0 0 14px}

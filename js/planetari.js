@@ -43,6 +43,8 @@ const AT=t=>A.MakeTime(new Date(t));
 const rot=t=>{const r=A.Rotation_EQJ_HOR(AT(t),obs).rot;return[...r[0],...r[1],...r[2]];};
 const hor=(M,v)=>[M[0]*v[0]+M[3]*v[1]+M[6]*v[2],M[1]*v[0]+M[4]*v[1]+M[7]*v[2],M[2]*v[0]+M[5]*v[1]+M[8]*v[2]];
 const altaz=h=>({alt:Math.asin(lim(h[2],-1,1))/DEG,az:mod(Math.atan2(-h[1],h[0])/DEG,360)});
+// L’aire aixeca els astres baixos fins a mig grau (fórmula de Sæmundsson)
+const refracta=h=>{const a=Math.asin(lim(h[2],-1,1))/DEG;if(a<-1.5||a>40)return h;const n=(a+1.02/60/Math.tan((a+10.3/(a+5.11))*DEG)*lim((a+1.5)*2,0,1))*DEG,q=Math.cos(n)/Math.hypot(h[0],h[1]);return[h[0]*q,h[1]*q,Math.sin(n)];};
 const vCos=(id,t)=>{const e=A.Equator(id,AT(t),obs,false,true),l=Math.hypot(e.vec.x,e.vec.y,e.vec.z);return{v:[e.vec.x/l,e.vec.y/l,e.vec.z/l],dist:e.dist};};
 const vObj=(o,t)=>o.tipus==="cos"?vCos(o.id,t).v:o.v;
 const on=(o,t)=>altaz(hor(rot(t),vObj(o,t)));
@@ -75,9 +77,14 @@ function calculaNit(t){
 function calcula(){
   const M=rot(T);est.M=M;est.t=T;
   for(const c of COS){const p=vCos(c.id,T);c.v=p.v;c.dist=p.dist;c.h=hor(M,p.v);}
-  const s=cos("Sun"),l=cos("Moon");est.sol=altaz(s.h).alt;est.dSol=s.h;est.dLlu=l.h;
+  const s=cos("Sun"),l=cos("Moon");est.sol=altaz(s.h).alt;for(const c of COS)c.h=refracta(c.h);est.dSol=s.h;est.dLlu=l.h;
   est.il=A.Illumination("Moon",AT(T)).phase_fraction;
-  const al=altaz(l.h).alt;est.llu=lim((al+2)/14,0,1)*Math.pow(est.il,2.2)*(1-lim((est.sol+10)/8,0,1));
+  // Eclipsis: radis reals i ombra de la Terra, per dibuixar-los a escala dels discos
+  const UA=149597870.7,rs=Math.asin(695700/(s.dist*UA)),rl=Math.asin(1737.4/(l.dist*UA));est.rs=rs;est.rl=rl;
+  est.solar=Math.acos(lim(dot(s.h,l.h),-1,1))<rs+rl;est.ull=est.solar?.12:1;est.ombra=null;
+  if(est.il>.995){const g=A.GeoVector("Moon",AT(T),false),q=A.GeoVector("Sun",AT(T),false),lg=g.Length(),lq=q.Length(),m=hor(M,[g.x/lg,g.y/lg,g.z/lg]),o=hor(M,[-q.x/lq,-q.y/lq,-q.z/lq]),
+    ru=1.02*(Math.asin(6378.14/(lg*UA))+Math.asin(6378.14/(lq*UA))-Math.asin(695700/(lq*UA)));const se=Math.acos(lim(dot(m,o),-1,1));if(se<ru+rl)est.ombra={d:[0,1,2].map(i=>o[i]-m[i]),ru,part:lim((ru+rl-se)/(2*rl),0,1)};}
+  const al=altaz(l.h).alt;est.llu=lim((al+2)/14,0,1)*Math.pow(est.il,2.2)*(1-lim((est.sol+10)/8,0,1))*(1-.93*(est.ombra?.part||0));
   for(const c of COS)if(PLANETA[c.id]&&(!c.magT||Math.abs(c.magT-T)>6*HORA)){c.m=A.Illumination(c.id,AT(T)).mag;c.magT=T;}
   const sol=capa.aire?est.sol:-30;
   est.lim=qual-.8*est.llu-Math.max(0,sol+13)*.5;
@@ -100,8 +107,8 @@ let etiq=[];
 function text(s,x,y,o={}){
   G.font=`${o.pes||400} ${o.mida||15}px "Alegreya Sans",sans-serif`;
   const w=G.measureText(s).width,al=o.al||"left",x0=al==="center"?x-w/2:x,c=[x0-3,y-10,x0+w+3,y+10];
-  if(!o.sempre&&(etiq.some(e=>e[0]<c[2]&&e[2]>c[0]&&e[1]<c[3]&&e[3]>c[1])))return;
-  etiq.push(c);G.textBaseline="middle";G.textAlign="left";G.lineWidth=3;G.strokeStyle="rgba(5,8,16,.7)";G.lineJoin="round";G.strokeText(s,x0,y);G.fillStyle=o.col||"#c9d1de";G.fillText(s,x0,y);
+  if(!o.sempre&&(etiq.some(e=>e[0]<c[2]&&e[2]>c[0]&&e[1]<c[3]&&e[3]>c[1])))return false;
+  etiq.push(c);G.textBaseline="middle";G.textAlign="left";G.lineWidth=3;G.strokeStyle="rgba(5,8,16,.7)";G.lineJoin="round";G.strokeText(s,x0,y);G.fillStyle=o.col||"#c9d1de";G.fillText(s,x0,y);return true;
 }
 // Línia per arcs curts, tallada darrere de les muntanyes
 function traca(pts,horit){
@@ -121,7 +128,7 @@ function disc(x,y,r,c){G.beginPath();G.arc(x,y,r,0,7);G.fillStyle=c;G.fill();}
 function lluna(x,y,r){
   const l=cos("Moon"),s=cos("Sun"),d=dot(l.h,s.h);let q=s.h.map((c,i)=>l.h[i]+(c-l.h[i]*d)*.02);const n=Math.hypot(...q);q=pro(q.map(c=>c/n));
   const an=q?Math.atan2(q[1]-y,q[0]-x):0;
-  const g=G.createRadialGradient(x,y,r,x,y,r*4);g.addColorStop(0,`rgba(225,232,240,${.28*est.il})`);g.addColorStop(1,"rgba(225,232,240,0)");disc(x,y,r*4,g);
+  const g=G.createRadialGradient(x,y,r,x,y,r*4);g.addColorStop(0,`rgba(225,232,240,${.28*est.il*(1-.85*(est.ombra?.part||0))})`);g.addColorStop(1,"rgba(225,232,240,0)");disc(x,y,r*4,g);
   disc(x,y,r,est.sol>-6?"rgba(120,140,170,.25)":"#1b2230");
   G.save();G.translate(x,y);G.rotate(an);
   G.beginPath();G.arc(0,0,r,-Math.PI/2,Math.PI/2);const e=(1-2*est.il)*r;G.ellipse(0,0,Math.abs(e),r,0,Math.PI/2,-Math.PI/2,e>0);G.closePath();G.fillStyle="#f3f1e6";G.fill();G.clip();
@@ -129,8 +136,17 @@ function lluna(x,y,r){
   G.rotate(-an+(nP?Math.atan2(nP[1]-y,nP[0]-x)+Math.PI/2:0));
   for(const [a,b,c,d] of [[-.3,-.42,.32,.24],[.22,-.38,.2,.17],[.42,-.12,.24,.2],[.72,-.28,.11,.14],[-.55,.05,.3,.42],[-.18,.34,.24,.16],[.62,.12,.16,.2]]){G.beginPath();G.ellipse(a*r,b*r,c*r,d*r,.2,0,7);G.fillStyle="rgba(120,126,140,.42)";G.fill();}
   G.restore();
+  if(est.ombra){const e=r/est.rl,d=est.ombra.d,ox=x+dot(d,est.R)*e,oy=y-dot(d,est.U)*e,ro=est.ombra.ru*e;G.save();G.beginPath();G.arc(x,y,r+.5,0,7);G.clip();
+    const g=G.createRadialGradient(ox,oy,ro*.35,ox,oy,ro*1.04);g.addColorStop(0,"rgba(88,22,12,.8)");g.addColorStop(.85,"rgba(122,40,20,.8)");g.addColorStop(.95,"rgba(70,30,26,.8)");g.addColorStop(1,"rgba(40,24,30,0)");disc(ox,oy,ro*1.04,g);G.restore();}
 }
-const mida=o=>o.r*lim(Math.pow(70/vista.fov,.45),.8,2.4);
+// Sol amb el tros que en tapa la Lluna
+function solEclipsat(x,y,r){
+  const l=cos("Moon"),s=cos("Sun"),e=r/est.rs,d=[0,1,2].map(i=>l.h[i]-s.h[i]);
+  const z=altaz(s.h).az,u=alturaHoritzo(z)*DEG,q=pro([Math.cos(u)*Math.cos(z*DEG),-Math.cos(u)*Math.sin(z*DEG),Math.sin(u)]),baix=q?Math.min(q[1],y+r*4):y+r*4; // el que ja s’ha post no es veu
+  G.save();G.beginPath();G.rect(x-r*4,y-r*4,r*8,Math.max(0,baix-y+r*4));G.arc(x+dot(d,est.R)*e,y-dot(d,est.U)*e,est.rl*e,0,7);G.clip("evenodd");G.beginPath();G.rect(x-r*4,y-r*4,r*8,Math.max(0,baix-y+r*4));G.clip();disc(x,y,r,"#fff7dc");G.restore();
+}
+// Mida exagerada, però mai més petita que la real
+const mida=o=>Math.max(o.r*lim(Math.pow(70/vista.fov,.45),.8,2.4),(o.id==="Sun"?est.rs:o.id==="Moon"?est.rl:0)*est.k||0);
 const nomEst=e=>e.nom||(e.des?`${e.des} ${CONST_CA[e.c]?deConst(e.c).replace(/^(del |de la |de l’|dels |de |d’)/,""):""}`.trim():`HIP ${e.hip}`);
 
 function dibuixa(){
@@ -160,12 +176,14 @@ function dibuixa(){
   // Cossos del sistema solar
   for(const c of [...COS].reverse()){if(c===cos("Mercury")&&c.m>3)continue;const p=visible(c.h)&&pro(c.h);if(!p||p[0]<-60||p[0]>W+60)continue;
     const r=mida(c);if(PLANETA[c.id]&&c.m>est.lim+1.5)continue;
-    if(c.id==="Moon")lluna(...p,r);
+    if(est.solar&&c.id==="Moon")continue;
+    if(est.solar&&c.id==="Sun")solEclipsat(...p,r);
+    else if(c.id==="Moon")lluna(...p,r);
     else{const g=G.createRadialGradient(...p,r*.6,...p,r*(c.id==="Sun"?6:3.4));g.addColorStop(0,c.col+"99");g.addColorStop(1,c.col+"00");disc(...p,r*(c.id==="Sun"?6:3.4),g);disc(...p,r,c.col);
       if(c.id==="Saturn"){G.beginPath();G.ellipse(...p,r*2.1,r*.6,-.35,0,7);G.strokeStyle="#f3dfae";G.lineWidth=1.3;G.stroke();}}
-    if(capa.noms)text(c.nom,p[0]+r+7,p[1],{mida:17,pes:700,col:"#fff"});else etiq.push([p[0]-r,p[1]-r,p[0]+r,p[1]+r]);}
+    if(capa.noms){const o={mida:17,pes:700,col:"#fff"};text(c.nom,p[0]+r+7,p[1],o)||text(c.nom,p[0],p[1]+r+16,{...o,al:"center"})||text(c.nom,p[0],p[1]-r-16,{...o,al:"center"});}else etiq.push([p[0]-r,p[1]-r,p[0]+r,p[1]+r]);}
   if(par?.radiant&&visible(hor(est.M,par.v))){const p=pro(hor(est.M,par.v));if(p){G.lineWidth=1.6;for(let i=0;i<11;i++){const a=i*.571+.2,r1=38+i%3*16,r2=r1+34+i%4*16,g=G.createLinearGradient(p[0]+r1*Math.cos(a),p[1]+r1*Math.sin(a),p[0]+r2*Math.cos(a),p[1]+r2*Math.sin(a));g.addColorStop(0,"rgba(255,255,255,0)");g.addColorStop(1,"rgba(255,255,255,.85)");G.strokeStyle=g;G.beginPath();G.moveTo(p[0]+r1*Math.cos(a),p[1]+r1*Math.sin(a));G.lineTo(p[0]+r2*Math.cos(a),p[1]+r2*Math.sin(a));G.stroke();}}}
-  if(capa.profund)for(const d of DSO){if(d.m>est.lim+(vista.fov<45?3:.6))continue;const h=hor(est.M,d.v),p=visible(h)&&pro(h);if(!p)continue;
+  if(capa.profund&&nit>.4)for(const d of DSO){if(d.m>est.lim+(vista.fov<45?3:.6))continue;const h=hor(est.M,d.v),p=visible(h)&&pro(h);if(!p)continue;
     if(d.cl!=="Cúmul obert"){const r=(d.id==="LMC"?46:d.id==="M31"?22:d.id==="SMC"?26:11)*Math.pow(60/vista.fov,.7);G.save();G.translate(...p);
       if(d.id==="M31"){const q=pro(hor(est.M,vec(12.5,42.9)));if(q)G.rotate(Math.atan2(q[1]-p[1],q[0]-p[0]));G.scale(1,.34);}
       const g=G.createRadialGradient(0,0,0,0,0,r);g.addColorStop(0,d.cl==="Nebulosa"?"rgba(240,190,205,.6)":"rgba(225,230,240,.6)");g.addColorStop(.3,"rgba(200,210,230,.24)");g.addColorStop(1,"rgba(200,210,230,0)");disc(0,0,r,g);G.restore();if(par?.on?.dso===d.id){if(capa.noms)text(d.nom,p[0]+24,p[1]-18,{mida:15,pes:700,col:"#a5dada"});continue;}}
@@ -176,7 +194,7 @@ function dibuixa(){
     for(const e of EST){if(e.m>lm)break;if(!e.nom)continue;const h=hor(est.M,e.v),p=visible(h)&&pro(h);if(p&&p[0]>0&&p[0]<W)text(e.nom,p[0]+9,p[1]+2,{mida:15,col:"#c9d1de"});}
     if(nit>.3)for(const c of CON){const act=actius.includes(c.id);if(!act&&(vista.fov>105||!capa.linies))continue;const h=hor(est.M,c.v),p=visible(h)&&pro(h);if(p)text(c.nom,p[0],p[1],{al:"center",mida:act?18:15,pes:act?700:500,col:act?"#eaf2fb":"rgba(150,178,212,.85)"});}
   }
-  const ob=quadrant||(par?.cos?cos(par.cos):par?.v?par:sel);
+  const ob=par?.dia?null:quadrant||(par?.cos?cos(par.cos):par?.v?par:sel);
   if(ob&&ob.tipus!=="con"){const h=hor(est.M,ob.tipus==="cos"?cos(ob.id).v:ob.v),p=pro(h);if(p){const r=ob.r?mida(ob)+9:16;G.strokeStyle="#ff8169";G.lineWidth=2;G.globalAlpha=visible(h)?1:.45;for(let i=0;i<4;i++){G.beginPath();G.arc(...p,r,i*Math.PI/2+.35,i*Math.PI/2+1.22);G.stroke();}G.globalAlpha=1;}}
   if(sensor.on)guia(ob);
 }
@@ -213,6 +231,9 @@ function quadre(ara){
     vista.fov+=Math.sin(Math.PI*u)*lim(Math.abs(anim.b.az-anim.a.az)*.12,0,22);if(anim.b.T!==anim.a.T)T=anim.a.T+(anim.b.T-anim.a.T)*e;if(u===1){vista.az=mod(vista.az,360);anim=null;ui();}brut=true;}
   else if(ritme>1){T+=dt*ritme;if(T>=nit.b){T=nit.b;atura();}brut=true;}
   else if(viu&&Math.abs(Date.now()-T)>2000){T=Date.now();if(T>nit.b)nit=calculaNit(T),liniaNit();brut=true;}
+  // En un esdeveniment, la vista segueix l’astre mentre es mou l’hora
+  if(visita?.ev&&!anim&&!visita.lliure&&visita.parades[0].cos&&visita.t!==T){visita.t=T;const p=on(cos(visita.parades[0].cos),T);vista.az=p.az;vista.alt=lim(Math.max(p.alt,Math.min(vista.fov*.3,28)),-10,89);brut=true;}
+  const rl=visita?.baix?.03:1;if(rl!==relleu){relleu=rl;brut=true;}
   if(sensor.on){if(sensor.pas(dt,ara)){const p=altaz(sensor.cur.F);vista.az=p.az;vista.alt=p.alt;brut=true;}avisos();}
   if(Math.abs(cx-mides.x)+Math.abs(cy-mides.y)>.3){const q=1-Math.exp(-dt/130);cx+=(mides.x-cx)*q;cy+=(mides.y-cy)*q;brut=true;}
   if(visita?.auto&&!anim&&!parla.actiu&&ara>visita.fi)visita.i<visita.parades.length-1?parada(visita.i+1):autoVisita(false);
@@ -250,6 +271,7 @@ const pct=t=>(t-nit.posta)/(nit.sortida-nit.posta)*100;
 function quanEsVeu(a){const ini=a.de-nit.posta<75*MIN,fi=nit.sortida-a.fins<75*MIN;return ini&&fi?"tota la nit":ini?`fins ${aLes(a.fins)}`:fi?`des ${aLes(a.de,"de")}`:`${hm(a.de)}–${hm(a.fins)}`;}
 const llista=x=>x.length<2?x.join(""):x.slice(0,-1).join(", ")+(/^i/i.test(x.at(-1))?" i ":" i ")+x.at(-1);
 function inici(){
+  if(nit.esp){nit=calculaNit(T);liniaNit();}
   mode="inici";visita=null;sel=null;quadrant=null;parla.para();
   if(sensor.on)return panellApunta();
   const mateixa=Date.now()<nit.b&&Date.now()>nit.posta-20*HORA,pl=nit.astres.filter(a=>a.o.id!=="Moon"),llu=nit.astres.find(a=>a.o.id==="Moon"),pj=pluja();
@@ -261,8 +283,9 @@ function inici(){
   if(!nit.fosc)frase.push("No s’arriba a fer prou fosc per fer la visita: prova una altra data.");
   const ara=viu&&est.sol<-8;
   $("panell").innerHTML=`<h1>${mateixa?"El cel d’aquesta nit":"El cel del "+esc(d1)}</h1><p>${frase.join(" ")}</p>
-  <div class="fila"><button class="pri" id="tNit"${nit.fosc?"":" disabled"}>Comença la visita guiada</button>${ara?'<button id="tAra">Només el que es veu ara</button>':""}</div>
+  <div class="fila"><button class="pri" id="tNit"${nit.fosc?"":" disabled"}>Comença la visita guiada</button>${ara?'<button id="tAra">Només el que es veu ara</button>':""}<button id="tAgenda">Agenda</button></div><p class="com" id="proper" hidden></p>
   ${nit.astres.length?`<ul class="astres">${nit.astres.map((a,i)=>`<li><button data-i="${i}"><b>${a.o.id==="Moon"?esc(nit.nomFase)+`, ${Math.round(nit.il*100)}%`:a.o.nom}</b><span>${quanEsVeu(a)}</span><i><s style="left:${lim(pct(a.de),0,100)}%;right:${lim(100-pct(a.fins),0,100)}%"></s></i></button></li>`).join("")}</ul>`:""}`;
+  $("tAgenda").onclick=()=>obreAgenda();properEsd();
   $("tNit").onclick=()=>comenca(false);if(ara)$("tAra").onclick=()=>comenca(true);
   $("panell").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const a=nit.astres[b.dataset.i],h=altaz(cos(a.o.id).h);if(est.sol<-4&&h.alt>5)tria(a.o,true);else{manual();tria(a.o,true,Math.round(a.max.t));}});
   $("panell").scrollTop=0;mides();
@@ -341,7 +364,7 @@ function parada(i){
   if(p.intro)vola(p.gir,30,p.camp,t);else miraA(o,p.camp,t);
   if(parla.on)parla.digues(p);
 }
-function segueix(){visita.i<visita.parades.length-1?parada(visita.i+1):inici();}
+function segueix(){if(visita.ev)return;visita.i<visita.parades.length-1?parada(visita.i+1):inici();}
 function autoVisita(x){visita.auto=x;visita.fi=performance.now()+(x?3500:0);const b=$("auto");b.textContent=x?"Pausa":"Automàtic";b.setAttribute("aria-pressed",x);}
 // Lectura en veu alta, només si el navegador té una veu catalana
 const parla={veu:null,on:false,actiu:false,
@@ -349,6 +372,54 @@ const parla={veu:null,on:false,actiu:false,
   digues(p){this.para();const u=new SpeechSynthesisUtterance(p.tit+". "+p.txt);u.voice=this.veu;u.lang="ca-ES";u.rate=.96;this.actiu=true;u.onend=u.onerror=()=>{if(this.u===u){this.actiu=false;if(visita)visita.fi=performance.now()+1500;}};this.u=u;speechSynthesis.speak(u);},
   busca(){try{this.veu=speechSynthesis.getVoices().find(v=>/^ca\b/i.test(v.lang))||null}catch{}}};
 parla.busca();try{speechSynthesis.addEventListener("voiceschanged",()=>parla.busca())}catch{}
+
+// ---------- Agenda ----------
+let agenda={clau:"",ev:null,fil:null},filtre="dest";
+const clauAg=()=>`${lloc.lat},${lloc.lon},${Math.floor(Date.now()/HORA/6)}`;
+function ambAgenda(fes){
+  const k=clauAg();if(agenda.clau===k){agenda.ev?fes(agenda.ev):agenda.espera.push(fes);return;}
+  agenda.fil?.terminate();const a=agenda={clau:k,ev:null,fil:null,espera:[fes]};
+  const fet=ev=>{if(agenda!==a)return;a.ev=ev;a.fil?.terminate();a.fil=null;a.espera.forEach(f=>f(ev));};
+  const aqui=()=>setTimeout(()=>{if(agenda===a&&!a.ev)fet(calculaAgenda(obs,Date.now()));},60);
+  // Obert com a fitxer local, el navegador no deixa crear el fil: es calcula aquí mateix
+  try{if(location.protocol==="file:")throw 0;const f=a.fil=new Worker("js/agenda-fil.js");f.onmessage=e=>fet(e.data);f.onerror=()=>{a.fil=null;aqui();};f.postMessage({lat:lloc.lat,lon:lloc.lon,ara:Date.now()});}catch{a.fil=null;aqui();}
+}
+const diaS=t=>F("ds",{weekday:"short"}).format(t).replace(".",""),diaN=t=>F("dn",{day:"numeric"}).format(t),mesA=t=>F("ma",{month:"long",year:"numeric"}).format(t),dataTot=t=>F("dt",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(t);
+function falten(t){const d=Math.round((Date.parse(local(t).slice(0,10))-Date.parse(local(Date.now()).slice(0,10)))/864e5);return d<=0?"avui":d===1?"demà":d<60?`d’aquí a ${d} dies`:d<700?`d’aquí a ${Math.round(d/30.4)} mesos`:`d’aquí a ${Math.round(d/365)} anys`;}
+function properEsd(){ambAgenda(ev=>{const e=ev.find(x=>x.dest&&(x.exacte||x.t)>Date.now()),p=$("proper");if(!e||!p||mode!=="inici")return;p.hidden=false;p.innerHTML=`Pròxim a l’agenda: <b>${esc(e.tit)}</b>, ${falten(e.exacte||e.t)}.`;});}
+const FILTRES=[["dest","Destacats"],["eclipsi","Eclipsis"],["planetes","Planetes"],["pluges","Estels fugaços"],["lluna","Lluna"]];
+function obreAgenda(pos=0){
+  tancaPops();tancaApunta();mode="agenda";sel=visita=quadrant=null;parla.para();brut=true;
+  $("panell").innerHTML=`<div class="cap"><span>Des de ${esc(lloc.nom)}</span><button id="surt">Surt</button></div><h2>Agenda del cel</h2>
+  <div class="filtres" role="group" aria-label="Filtra">${FILTRES.map(([k,n])=>`<button data-f="${k}" aria-pressed="${k===filtre}">${n}</button>`).join("")}</div><div id="llista"><p class="suau">Calculant…</p></div>`;
+  $("surt").onclick=()=>obreAgenda.lluny?(obreAgenda.lluny=false,avui()):inici();
+  $("panell").querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{filtre=b.dataset.f;obreAgenda();});
+  mides();ambAgenda(ev=>{if(mode!=="agenda"||!$("llista"))return;let mes="";
+    const l=ev.filter(e=>filtre==="dest"?e.dest:e.tp===filtre);
+    $("llista").innerHTML=l.map(e=>{const t=e.exacte||e.t,m=mesA(t),c=m!==mes?`${mes?"</ul>":""}<h3>${m[0].toUpperCase()+m.slice(1)}</h3><ul class="agenda">`:"";mes=m;
+      return`${c}<li><button data-e="${ev.indexOf(e)}"${e.tp==="eclipsi"?' class="gran"':""}><i>${diaN(t)}<small>${diaS(t)}</small></i><span><b>${esc(e.tit)}</b>${[hm(t),e.nota].filter(Boolean).map(esc).join(" · ")}</span></button></li>`;}).join("")+(l.length?"</ul>":"<p>No n’hi ha cap de visible en els pròxims mesos.</p>")+`<p class="suau">Només hi surt el que es veu des d’aquí. Els eclipsis, a quatre anys vista; la resta, a tretze mesos.</p>`;
+    $("llista").querySelectorAll("[data-e]").forEach(b=>b.onclick=()=>esdeveniment(ev[+b.dataset.e],$("panell").scrollTop));
+    mides();$("panell").scrollTop=pos;});
+}
+// Torna al moment d’obrir l’aplicació: ara, o aquesta nit si encara és de dia
+function avui(){atura();anim=null;T=Date.now();viu=true;nit=calculaNit(T);
+  if(altSol(T)>-8&&nit.fosc){viu=false;T=T>nit.fosc[1]?T:nit.fosc[0]+45*MIN;}
+  liniaNit();calcula();inici();tot();ui();}
+function esdeveniment(e,pos){
+  obreAgenda.lluny=true;manual();anim=null;mode="event";sel=null;
+  T=Math.round(e.t);nit=calculaNit(T);
+  if(e.rang||T<nit.a||T>nit.b){const [a,b]=e.rang||[T-6*HORA,T+6*HORA],n=nit;nit={...n,a,b,esp:true,passos:[]};for(let i=0;i<=60;i++){const t=a+(b-a)*i/60;nit.passos.push({t,sol:altSol(t)});}}
+  liniaNit();calcula();
+  const o=e.cos?cos(e.cos):e.v?e:null,p={...e,v:e.v,con:[],lin:[]};const q=o&&on(o,T),t=e.exacte||e.t,baix=!!q&&!e.radiant&&q.alt<9;visita={parades:[p],i:0,auto:false,ev:true,baix};
+  $("panell").innerHTML=`<div class="cap"><span>${esc(dataTot(t))}</span><button id="surt">Agenda</button></div><h2>${esc(e.tit)}</h2><p><b>${hm(t)}</b>, ${falten(t)}${e.nota?`. ${esc(e.nota)}`:""}</p><p>${esc(e.txt)}</p>
+  ${e.fases?`<div class="fila fases">${e.fases.map(([n,u])=>`<button data-t="${u}"${Math.abs(u-T)<MIN?' aria-pressed="true"':""}>${n}<small>${hm(u)}</small></button>`).join("")}</div>`:""}
+  ${q&&q.alt>0&&e.tp!=="estacions"?`<p class="com">${e.exacte&&Math.abs(e.exacte-T)>20*MIN?`A la pantalla, ${aLes(T)}. `:""}${comTrobar(q)}</p>`:""}${baix?'<p class="suau">A la pantalla l’horitzó és pla perquè es vegi bé. A fora, busca un lloc obert.</p>':""}<button id="ics">Afegeix-ho al calendari</button>`;
+  $("surt").onclick=()=>obreAgenda(pos);
+  $("panell").querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{$("panell").querySelectorAll("[data-t]").forEach(x=>x.setAttribute("aria-pressed",x===b));atura();visita.lliure=false;T=+b.dataset.t;tot();miraA(o,e.camp,T);});
+  $("ics").onclick=()=>{const u=URL.createObjectURL(new Blob([fitxaCalendari(e,lloc.nom)],{type:"text/calendar"})),a=document.createElement("a");a.href=u;a.download="cel-"+local(t).slice(0,10)+".ics";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2e4);};
+  $("panell").scrollTop=0;mides();tot();ui();
+  if(o)miraA(o,e.camp,T);else vola(lloc.lat>=0?180:0,35,e.camp,T);
+}
 
 // ---------- Mode «Apunta al cel» ----------
 function guia(o){
@@ -425,8 +496,8 @@ function quadraAmb(o,avis){
 // ---------- Controls ----------
 function atura(){ritme=1;$("bPlay").setAttribute("aria-pressed","false");$("bPlay").setAttribute("aria-label","Accelera el temps");}
 $("bPlay").onclick=()=>{if(ritme>1){atura();ui();return;}if(visita?.auto)autoVisita(false);if(anim)T=anim.b.T,anim=null;viu=false;if(T>=nit.b-MIN||T<nit.a)T=nit.a;ritme=900;$("bPlay").setAttribute("aria-pressed","true");$("bPlay").setAttribute("aria-label","Atura el temps");ui();};
-$("hora").oninput=e=>{manual();anim=null;if(visita?.auto)autoVisita(false);T=Math.round(nit.a+e.target.value/1000*(nit.b-nit.a));tot();ui();};
-$("bAra").onclick=()=>{atura();anim=null;viu=true;posaT(Date.now());};
+$("hora").oninput=e=>{manual();anim=null;if(visita?.auto)autoVisita(false);$("panell").querySelectorAll("[data-t]").forEach(b=>b.setAttribute("aria-pressed",false));T=Math.round(nit.a+e.target.value/1000*(nit.b-nit.a));tot();ui();};
+$("bAra").onclick=()=>{if(visita?.ev)visita=null;atura();anim=null;viu=true;posaT(Date.now());};
 function posaT(t){T=t;nit=calculaNit(T);liniaNit();calcula();sel?(ui(),dades()):inici();tot();ui();}
 const POPS=[["bLloc","pLloc"],["bCerca","pCerca"],["bCapes","pCapes"]];
 function tancaPops(ex){for(const [b,p] of POPS)if(p!==ex){$(p).hidden=true;$(b).setAttribute("aria-expanded","false");}}
@@ -459,13 +530,14 @@ D.onpointerdown=e=>{tancaPops();D.setPointerCapture(e.pointerId);dits.set(e.poin
 D.onpointermove=e=>{const a=dits.get(e.pointerId);if(!a)return;const b=[e.clientX,e.clientY];
   if(dits.size===2){dits.set(e.pointerId,b);const [p,q]=[...dits.values()],s=Math.hypot(p[0]-q[0],p[1]-q[1]);if(sep)zoom(sep/s,(p[0]+q[0])/2,(p[1]+q[1])/2);sep=s;return;}
   mogut+=Math.hypot(b[0]-a[0],b[1]-a[1]);if(mogut<5||sensor.on)return;if(anim){T=anim.b.T;anim=null;}
+  if(visita?.ev)visita.lliure=true;
   dits.set(e.pointerId,b);const g=1/(est.k*DEG);vista.az=mod(vista.az-(b[0]-a[0])*g/Math.max(.18,Math.cos(vista.alt*DEG)),360);vista.alt=lim(vista.alt+(b[1]-a[1])*g,-12,89);brut=true;};
 D.onpointerup=D.onpointercancel=e=>{if(!dits.delete(e.pointerId))return;sep=0;if(mogut<(sensor.on?30:5)&&e.type==="pointerup"&&!dits.size)toca(e.clientX,e.clientY,e.pointerType==="touch"?26:16);};
 D.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(lim(e.deltaY,-120,120)*.0016),e.clientX,e.clientY);},{passive:false});
 function toca(x,y,R){
   if(quadrant)return; // un toc accidental no ha d’interrompre el calibratge
   let m=null;const prova=(o,h,pes)=>{const p=visible(h)&&pro(h);if(!p)return;const d=Math.hypot(p[0]-x,p[1]-y)-pes;if(d<R&&(!m||d<m.d))m={d,o};};
-  for(const c of COS)prova(c,c.h,R>20?26:14);if(capa.profund)for(const d of DSO)if(d.m<est.lim+(vista.fov<45?3:.6))prova(d,hor(est.M,d.v),5);
+  for(const c of COS)prova(c,c.h,R>20?26:14);if(capa.profund&&est.lim>2.5)for(const d of DSO)if(d.m<est.lim+(vista.fov<45?3:.6))prova(d,hor(est.M,d.v),5);
   for(const e of EST){if(e.m>est.lim)break;prova(e,hor(est.M,e.v),(5-e.m)*(R>20?5:1.8));}
   // Apuntant amb el mòbil: si el toc no encerta cap astre, val el que hi ha a la creu
   if(!m&&sensor.on&&(x!==est.cx||y!==est.cy))return toca(est.cx,est.cy,48);
@@ -477,7 +549,7 @@ addEventListener("keydown",e=>{
   const d=vista.fov*.08;
   if(e.key==="+"||e.key==="=")zoom(.85);else if(e.key==="-")zoom(1.18);
   else if(visita&&e.key==="ArrowRight"&&e.target!==D){segueix();}
-  else if(visita&&e.key==="ArrowLeft"&&e.target!==D){if(visita.i)parada(visita.i-1);}
+  else if(visita&&e.key==="ArrowLeft"&&e.target!==D){if(visita.i&&!visita.ev)parada(visita.i-1);}
   else if(e.key.startsWith("Arrow")&&(e.target===D||e.target===document.body)){anim=null;if(e.key==="ArrowLeft")vista.az=mod(vista.az-d,360);if(e.key==="ArrowRight")vista.az=mod(vista.az+d,360);if(e.key==="ArrowUp")vista.alt=lim(vista.alt+d,-12,89);if(e.key==="ArrowDown")vista.alt=lim(vista.alt-d,-12,89);brut=true;e.preventDefault();}
 });
 addEventListener("resize",()=>{mides(true);liniaNit();});

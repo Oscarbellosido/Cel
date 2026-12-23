@@ -9,6 +9,7 @@ Obre `index.html` al navegador. No cal instal·lar ni compilar res. Per publicar
 - **Visita guiada**: tria les parades segons el lloc i la data (Lluna, planetes, constel·lacions, pluges d’estels) i avança del vespre a l’alba. També hi ha la versió «Només el que es veu ara».
 - **Cel navegable**: arrossega, fes zoom, toca un astre per veure’n la fitxa, busca’l pel nom i mou l’hora amb la barra inferior.
 - **Apunta al cel** (mòbils): la pantalla segueix el mòbil, una fletxa guia fins a l’astre i es pot corregir la brúixola amb la Lluna, un planeta o una estrella.
+- **Agenda**: eclipsis, planetes, pluges d’estels i fases de la Lluna visibles des del lloc triat; cada esdeveniment porta al seu moment i es pot desar al calendari.
 - **Lloc i data**: ciutats dels Països Catalans i del món, o coordenades pròpies.
 - **Capes**: figures, noms, Via Làctia, graella, eclíptica, foscor del cel i llum vermella per a l’exterior.
 
@@ -25,6 +26,7 @@ Si afegeixes fitxers que calen per funcionar, posa’ls també a la llista de `s
 | `js/textos.js` | Noms en català, textos de les parades, pluges d’estels i llocs |
 | `js/planetari.js` | Càlculs, dibuix, visita i controls |
 | `js/cel-gl.js` | Atmosfera, estrelles i muntanyes (WebGL2) |
+| `js/agenda.js`, `js/agenda-fil.js` | Càlcul dels esdeveniments |
 | `js/orienta.js` | Sensors d’orientació i calibratge |
 | `js/instal.js`, `sw.js`, `manifest.webmanifest` | Instal·lació i mode sense connexió |
 | `js/dades.js` | Catàleg generat amb `eines/genera_dades.py` |
@@ -33,7 +35,7 @@ Per afegir una parada, afegeix un element a `PARADES` a `js/textos.js`.
 
 ## Precisió
 
-Les posicions surten d’Astronomy Engine. L’altura no inclou la refracció atmosfèrica. La mida de la Lluna, el Sol i els planetes és exagerada, i el perfil de muntanyes és imaginari. Les distàncies de les estrelles són aproximades.
+Les posicions surten d’Astronomy Engine. La refracció de l’aire es dibuixa per al Sol, la Lluna i els planetes, no per a les estrelles; les altures dels textos no la inclouen. La mida de la Lluna, el Sol i els planetes és exagerada, i el perfil de muntanyes és imaginari. Les distàncies de les estrelles són aproximades.
 
 ## Crèdits
 
