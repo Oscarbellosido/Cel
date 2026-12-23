@@ -11,7 +11,7 @@ function calculaAgenda(obs,ara){
   const vecJ=(ra,dec)=>{const k=Math.PI/180;return[Math.cos(dec*k)*Math.cos(ra*k),Math.cos(dec*k)*Math.sin(ra*k),Math.sin(dec*k)];};
   const sep=(a,b)=>Math.acos(Math.max(-1,Math.min(1,(a.x*b.x+a.y*b.y+a.z*b.z)/Math.hypot(a.x,a.y,a.z)/Math.hypot(b.x,b.y,b.z))))*180/Math.PI;
   // Moment, dins de ±marge, en què l’astre es veu més amunt amb el Sol prou baix
-  const millorAlt=(id,t0,marge,sol,min=6)=>{let m=null;for(let t=t0-marge;t<=t0+marge;t+=20*M){if(alt(t,"Sun")>sol)continue;const h=alt(t,id);if(h>min&&(!m||h>m.h))m={t,h};}return m;};
+  const millorAlt=(id,t0,marge,sol,min=6)=>{let m=null;for(let t=Math.ceil((t0-marge)/6e5)*6e5;t<=t0+marge;t+=10*M){if(alt(t,"Sun")>sol)continue;const h=alt(t,id);if(h>min&&(!m||h>m.h))m={t,h};}return m;};
   const lluna=t=>A.Illumination("Moon",at(t)).phase_fraction;
 
   // Eclipsis: quatre anys vista, perquè són escassos
@@ -38,16 +38,17 @@ function calculaAgenda(obs,ara){
   for(const id of IDS)geo[id]=[...Array(N)].map((_,i)=>A.GeoVector(id,at(ara+(i-1)*DIA),false));
   const trobada=(a,b,t0,marge,step,max)=>{
     let m=null;const fix=marge<DIA?pas(t0,b):null;
-    for(let t=t0-marge;t<=t0+marge;t+=step){if(t<ara-6*H||alt(t,"Sun")>-5)continue;const q=fix||pas(t,b),hb=A.Horizon(at(t),obs,q.ra,q.dec).altitude;if(hb<7)continue;const p=pas(t,a);if(A.Horizon(at(t),obs,p.ra,p.dec).altitude<7)continue;
+    // Hores rodones i pas curt: la trobada pot ser visible només uns minuts, i no ha de dependre de quan s’obre l’agenda
+    for(let t=Math.ceil((t0-marge)/step)*step;t<=t0+marge;t+=step){if(t<ara-6*H||alt(t,"Sun")>-5)continue;const q=fix||pas(t,b),hb=A.Horizon(at(t),obs,q.ra,q.dec).altitude;if(hb<7)continue;const p=pas(t,a);if(A.Horizon(at(t),obs,p.ra,p.dec).altitude<7)continue;
       const s=sep(p.vec,q.vec);if(!m||s<m.s)m={t,s};}
     return m&&m.s<max?m:null;};
   const quant=s=>s<.35?"gairebé es tocaran":`els separaran uns ${n1(s)}°, ${s<.8?"més o menys l’amplada de la Lluna plena":`unes ${Math.round(s/.52)} Llunes plenes de costat`}`;
   for(let i=0;i<5;i++)for(let j=i+1;j<5;j++){const a=IDS[i],b=IDS[j],s=geo[a].map((v,k)=>sep(v,geo[b][k]));
-    for(let k=1;k<N-1;k++)if(s[k]<=s[k-1]&&s[k]<s[k+1]&&s[k]<3){const m=trobada(a,b,ara+(k-1)*DIA,3*DIA,40*M,3);
+    for(let k=1;k<N-1;k++)if(s[k]<=s[k-1]&&s[k]<s[k+1]&&s[k]<3){const m=trobada(a,b,ara+(k-1)*DIA,3*DIA,10*M,3);
       if(m&&A.Illumination(a,at(m.t)).mag<1.2)ev.push({tp:"planetes",dest:1,t:m.t,tit:`${nomP(a)} i ${nomP(b)}, de costat`,nota:`A ${n1(m.s)}° l’un de l’altre`,cos:b,camp:Math.max(12,m.s*8),txt:`Dos planetes que semblaran veïns: ${quant(m.s)}. És només un efecte de perspectiva, perquè en realitat són molt lluny l’un de l’altre. Amb uns prismàtics caben al mateix camp de visió.`});}}
   {const L=[],P=6*H;for(let t=ara-DIA/2;t<fi;t+=P)L.push([t,A.GeoVector("Moon",at(t),false)]);
     for(const b of IDS){const s=L.map(([t,v])=>sep(v,geo[b][Math.min(N-1,Math.max(0,Math.round((t-ara)/DIA)+1))]));
-      for(let k=1;k<L.length-1;k++)if(s[k]<=s[k-1]&&s[k]<s[k+1]&&s[k]<7){const m=trobada("Moon",b,L[k][0],14*H,H,5);
+      for(let k=1;k<L.length-1;k++)if(s[k]<=s[k-1]&&s[k]<s[k+1]&&s[k]<7){const m=trobada("Moon",b,L[k][0],14*H,15*M,5);
         if(m&&(b!=="Mercury"||A.Illumination(b,at(m.t)).mag<.8))ev.push({tp:"planetes",dest:m.s<1.6&&b!=="Mercury"?1:0,t:m.t,tit:`La Lluna a prop de ${nomP(b)}`,nota:`A ${n1(m.s)}°`,cos:b,camp:Math.max(18,m.s*7),txt:`Fixa’t en l’astre brillant que hi ha a tocar de la Lluna: és ${nomP(b)}. Aquella nit ${quant(m.s)}. És la manera més fàcil de reconèixer un planeta.`});}}}
   for(const id of ["Mars","Jupiter","Saturn"])for(let t=A.SearchRelativeLongitude(id,0,at(ara));+t.date<fi;t=A.SearchRelativeLongitude(id,0,t.AddDays(20))){
     const m=millorAlt(id,+t.date,12*H,-8);if(m)ev.push({tp:"planetes",dest:1,t:m.t,tit:`${nomP(id)} en oposició`,nota:"El millor moment de l’any",cos:id,camp:45,txt:`La Terra passarà entre el Sol i ${nomP(id)}. Per això és quan el planeta es veu més gran i brillant, i es deixa veure tota la nit. Els dies d’abans i de després també són bons.`});}
