@@ -21,6 +21,7 @@
   <nav aria-label="Eines"><claude-share></claude-share>
     <button id="bCerca" aria-expanded="false" aria-controls="pCerca">Cerca</button>
     <button id="bCapes" aria-expanded="false" aria-controls="pCapes">Capes</button>
+    <button id="bApunta" aria-pressed="false" hidden>Apunta al cel</button>
   </nav>
 </header>
 
@@ -41,6 +42,8 @@
   <p id="ajudaInstal" hidden>A l’iPhone o l’iPad, obre el menú de compartir del navegador i tria «Afegir a la pantalla d’inici».</p>
 </section>
 
+<div id="avis" role="status" hidden></div>
+
 <main id="panell" aria-live="polite"></main>
 
 <footer>
@@ -54,6 +57,7 @@
 <script src="js/dades.js"></script>
 <script src="js/textos.js"></script>
 <script src="js/cel-gl.js"></script>
+<script src="js/orienta.js"></script>
 <script src="js/planetari.js"></script>
 <script src="js/instal.js"></script>
 </body>

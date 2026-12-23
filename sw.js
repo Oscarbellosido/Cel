@@ -1,7 +1,7 @@
 // Permet obrir el planetari sense connexió. Primer prova la xarxa, perquè els canvis
 // publicats arribin sols; si falla o triga massa, serveix la còpia desada.
 const COPIA = "cel-v1";
-const FITXERS = ["./", "estil.css", "manifest.webmanifest", "js/astronomy.browser.min.js", "js/dades.js", "js/textos.js", "js/cel-gl.js", "js/planetari.js",
+const FITXERS = ["./", "estil.css", "manifest.webmanifest", "js/astronomy.browser.min.js", "js/dades.js", "js/textos.js", "js/cel-gl.js", "js/orienta.js", "js/planetari.js", "js/instal.js",
   "tipus/alegreya-sans-400.woff2", "tipus/alegreya-sans-500.woff2", "tipus/alegreya-sans-700.woff2", "tipus/marcellus-400.woff2",
   "icones/icona-192.png", "icones/icona-180.png"];
 
