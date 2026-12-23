@@ -270,7 +270,7 @@ function inici(){
 function tria(o,vola_,t=T){
   sel=o;visita=null;quadrant=null;parla.para();mode="info";tria.t=null;
   $("panell").innerHTML=`<div class="cap"><span>${{estrella:"Estrella",con:"Constel·lació",dso:esc(o.cl||""),cos:o.id==="Sun"?"Estrella":o.id==="Moon"?"Satèl·lit de la Terra":"Planeta"}[o.tipus]}</span><button id="tanca">Tanca</button></div><h2>${esc(o.tipus==="estrella"?nomEst(o):o.nom)}</h2><div id="dades"></div><button id="centra">Centra’l a la vista</button>`;
-  $("tanca").onclick=inici;$("centra").onclick=()=>miraA(o);
+  $("centra").hidden=sensor.on;$("tanca").onclick=inici;$("centra").onclick=()=>miraA(o);
   T===t?0:tria.t=t;dades(t);mides();$("panell").scrollTop=0;
   if(vola_)miraA(o,o.tipus==="con"?Math.min(vista.fov,58):Math.min(vista.fov,48),t);brut=true;
 }
@@ -388,7 +388,7 @@ $("bApunta").onclick=()=>{if(sensor.on){tancaApunta();if(mode==="apunta")inici()
 $("bApunta").hidden=!(self===top&&isSecureContext&&window.DeviceOrientationEvent&&matchMedia("(pointer:coarse)").matches);
 function panellApunta(missatge){
   mode="apunta";quadrant=null;
-  const txt=missatge||(sensor.estat==="relatiu"?"Aquest mòbil no té brúixola. Quadra’l amb un astre perquè la pantalla coincideixi amb el cel.":sensor.quadrat?"Ja l’has quadrat. Si el cel es desvia, torna-hi.":"Mou el mòbil i la pantalla mostrarà el que té al darrere. La brúixola es pot desviar uns quants graus: quadra-la amb un astre que reconeguis.");
+  const txt=missatge||(sensor.estat==="relatiu"?"Aquest mòbil no té brúixola. Quadra’l amb un astre perquè la pantalla coincideixi amb el cel.":sensor.quadrat?"Ja l’has quadrat. Si el cel es desvia, torna-hi.":"Mou el mòbil i la pantalla mostrarà el que té al darrere. La brúixola es pot desviar uns quants graus: quadra-la amb un astre que reconeguis. Toca una estrella per saber quina és.");
   $("panell").innerHTML=`<div class="cap"><span>${esc(lloc.nom)}, ara</span><button id="surt">Surt</button></div><h2>Apunta al cel</h2><p>${esc(txt)}</p>
   <div class="fila"><button class="pri" id="quadra">${sensor.quadrat?"Comprova-ho amb un altre astre":"Quadra-ho amb un astre"}</button>${est.sol<-8?'<button id="tAra">Visita del que es veu ara</button>':""}</div>`;
   $("surt").onclick=()=>{tancaApunta();inici();};$("quadra").onclick=triaAstre;if($("tAra"))$("tAra").onclick=()=>comenca(true);
@@ -460,12 +460,15 @@ D.onpointermove=e=>{const a=dits.get(e.pointerId);if(!a)return;const b=[e.client
   if(dits.size===2){dits.set(e.pointerId,b);const [p,q]=[...dits.values()],s=Math.hypot(p[0]-q[0],p[1]-q[1]);if(sep)zoom(sep/s,(p[0]+q[0])/2,(p[1]+q[1])/2);sep=s;return;}
   mogut+=Math.hypot(b[0]-a[0],b[1]-a[1]);if(mogut<5||sensor.on)return;if(anim){T=anim.b.T;anim=null;}
   dits.set(e.pointerId,b);const g=1/(est.k*DEG);vista.az=mod(vista.az-(b[0]-a[0])*g/Math.max(.18,Math.cos(vista.alt*DEG)),360);vista.alt=lim(vista.alt+(b[1]-a[1])*g,-12,89);brut=true;};
-D.onpointerup=D.onpointercancel=e=>{if(!dits.delete(e.pointerId))return;sep=0;if(mogut<5&&e.type==="pointerup"&&!dits.size)toca(e.clientX,e.clientY,e.pointerType==="touch"?26:16);};
+D.onpointerup=D.onpointercancel=e=>{if(!dits.delete(e.pointerId))return;sep=0;if(mogut<(sensor.on?30:5)&&e.type==="pointerup"&&!dits.size)toca(e.clientX,e.clientY,e.pointerType==="touch"?26:16);};
 D.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(lim(e.deltaY,-120,120)*.0016),e.clientX,e.clientY);},{passive:false});
 function toca(x,y,R){
+  if(quadrant)return; // un toc accidental no ha d’interrompre el calibratge
   let m=null;const prova=(o,h,pes)=>{const p=visible(h)&&pro(h);if(!p)return;const d=Math.hypot(p[0]-x,p[1]-y)-pes;if(d<R&&(!m||d<m.d))m={d,o};};
-  for(const c of COS)prova(c,c.h,14);if(capa.profund)for(const d of DSO)if(d.m<est.lim+(vista.fov<45?3:.6))prova(d,hor(est.M,d.v),5);
-  for(const e of EST){if(e.m>est.lim)break;prova(e,hor(est.M,e.v),(5-e.m)*1.8);}
+  for(const c of COS)prova(c,c.h,R>20?26:14);if(capa.profund)for(const d of DSO)if(d.m<est.lim+(vista.fov<45?3:.6))prova(d,hor(est.M,d.v),5);
+  for(const e of EST){if(e.m>est.lim)break;prova(e,hor(est.M,e.v),(5-e.m)*(R>20?5:1.8));}
+  // Apuntant amb el mòbil: si el toc no encerta cap astre, val el que hi ha a la creu
+  if(!m&&sensor.on&&(x!==est.cx||y!==est.cy))return toca(est.cx,est.cy,48);
   if(m)tria(m.o,false);else if(mode==="info")inici();
 }
 addEventListener("keydown",e=>{
