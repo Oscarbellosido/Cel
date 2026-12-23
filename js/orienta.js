@@ -6,6 +6,12 @@ const difAz=(a,b)=>((a-b+540)%360+360)%360-180;
 // Gira un vector al voltant de la vertical perquè l’azimut augmenti g graus
 const giraAz=(v,g)=>{const a=g*Math.PI/180,c=Math.cos(a),s=Math.sin(a);return[v[0]*c+v[1]*s,-v[0]*s+v[1]*c,v[2]];};
 
+// Alça la direcció F (i U amb ella) i graus, al voltant de l’eix horitzontal
+function inclina(F,U,i){
+  const l=Math.hypot(F[0],F[1]);if(!i||l<.02)return[F,U];
+  const e=[F[1]/l,-F[0]/l,0],a=i*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+  return[F,U].map(v=>{const d=(e[0]*v[0]+e[1]*v[1])*(1-c),x=[e[1]*v[2],-e[0]*v[2],e[0]*v[1]-e[1]*v[0]];return v.map((q,j)=>q*c+x[j]*s+e[j]*d);});
+}
 // alpha, beta, gamma del W3C (R = Rz·Rx·Ry) i gir de la pantalla → davant, dreta i amunt
 function baseSensor(al,be,ga,gir=0){
   const k=Math.PI/180,[a,b,g]=[al*k,be*k,ga*k],ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
@@ -18,7 +24,7 @@ function baseSensor(al,be,ga,gir=0){
 // Llegeix els sensors. avisa(estat): "ok" | "pla" (cal posar-lo pla) | "relatiu" (sense brúixola) | "cap"
 class Sensor{
   constructor(){this.on=false;this.reinicia();}
-  reinicia(){this.cru=null;this.cur=null;this.nord=null;this.quadre=0;this.quadrat=false;this.estat="espera";this.hist=[];}
+  reinicia(){this.cru=null;this.cur=null;this.nord=null;this.quadre=0;this.incl=0;this.quadrat=false;this.estat="espera";this.hist=[];}
   // S’ha de cridar des d’un clic: l’iPhone demana permís
   async engega(){
     const D=window.DeviceOrientationEvent;
@@ -49,7 +55,7 @@ class Sensor{
   // Suavitza el tremolor. Torna true si la vista ha canviat.
   pas(dt,ara){
     if(!this.cru)return false;
-    const g=(this.nord||0)+this.quadre,F=giraAz(this.cru.F,g),U=giraAz(this.cru.U,g),c=this.cur;
+    const g=(this.nord||0)+this.quadre,[F,U]=inclina(giraAz(this.cru.F,g),giraAz(this.cru.U,g),this.incl),c=this.cur;
     if(!c)this.cur={F,U};
     else{const d=Math.hypot(...F.map((x,i)=>x-c.F[i]),...U.map((x,i)=>x-c.U[i]));if(d<2e-4)return this.desa(ara),false;
       const q=d>1?1:1-Math.exp(-dt/(d>.12?50:140));c.F=c.F.map((x,i)=>x+(F[i]-x)*q);c.U=c.U.map((x,i)=>x+(U[i]-x)*q);}
@@ -59,6 +65,12 @@ class Sensor{
     this.desa(ara);return true;
   }
   desa(ara){this.hist.push([ara,this.cur.F]);while(this.hist.length>1&&ara-this.hist[0][0]>900)this.hist.shift();}
+  // Arrossega el cel (dx, dy en graus de pantalla) per fer-lo coincidir amb la càmera
+  arrossega(dx,dy){
+    if(!this.cur?.R)return;const {F,R,U}=this.cur,l=Math.max(.15,Math.hypot(F[0],F[1])),w=R.map((r,i)=>r*dx-U[i]*dy);
+    this.quadre=difAz(this.quadre-(w[0]*F[1]-w[1]*F[0])/l/l,0);
+    this.incl=Math.max(-20,Math.min(20,this.incl-(w[2]-F[2]*(w[0]*F[0]+w[1]*F[1]+w[2]*F[2]))/l));this.quadrat=true;this.estat="ok";this.hist=[];
+  }
   // On apuntava just abans de tocar la pantalla, perquè el toc mou el mòbil
   apuntava(ara){
     let h=this.hist.filter(x=>ara-x[0]>200);if(!h.length)h=this.hist;if(!h.length)return null;

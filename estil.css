@@ -8,6 +8,7 @@
 html,body{height:100%}
 body{margin:0;background:var(--fons);color:var(--tinta);font:17px/1.5 "Alegreya Sans","Segoe UI",sans-serif;overflow:hidden;font-variant-numeric:lining-nums}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#cam{position:fixed;left:0;top:0;transform-origin:0 0;max-width:none;pointer-events:none}#cam.llum{filter:brightness(2.4) contrast(1.15)}
 #dib{cursor:grab;outline-offset:-3px}#dib:active{cursor:grabbing}
 h1,h2{font:400 34px/1.05 Marcellus,Georgia,serif;margin:0 0 10px;text-wrap:balance}
 h2{font-size:29px}

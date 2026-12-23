@@ -9,6 +9,7 @@ Obre `index.html` al navegador. No cal instal·lar ni compilar res. Per publicar
 - **Visita guiada**: tria les parades segons el lloc i la data (Lluna, planetes, constel·lacions, pluges d’estels) i avança del vespre a l’alba. També hi ha la versió «Només el que es veu ara».
 - **Cel navegable**: arrossega, fes zoom, toca un astre per veure’n la fitxa, busca’l pel nom i mou l’hora amb la barra inferior.
 - **Apunta al cel** (mòbils): la pantalla segueix el mòbil, una fletxa guia fins a l’astre i es pot corregir la brúixola amb la Lluna, un planeta o una estrella.
+- **Càmera** (dins d’«Apunta al cel»): noms i figures sobre la imatge real. S’arrossega el mapa per encaixar-lo i es pessiga per ajustar-ne l’escala. La imatge no surt mai del mòbil.
 - **Agenda**: eclipsis, planetes, pluges d’estels i fases de la Lluna visibles des del lloc triat; cada esdeveniment porta al seu moment i es pot desar al calendari.
 - **Lloc i data**: ciutats dels Països Catalans i del món, o coordenades pròpies.
 - **Capes**: figures, noms, Via Làctia, graella, eclíptica, foscor del cel i llum vermella per a l’exterior.

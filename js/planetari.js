@@ -28,7 +28,8 @@ if(!lloc||!isFinite(lloc.lat)||!isFinite(lloc.lon))lloc={nom:"Barcelona",lat:41.
 let obs,T=Date.now(),viu=true,ritme=1,nit,brut=true,sel=null,mode="inici",visita=null,amagat=false;
 const vista={az:180,alt:28,fov:80};let anim=null,W=1,H=1,ins={l:0,b:0,t:0},cx=0,cy=0;
 let est={};
-const sensor=new Sensor();let quadrant=null; // mode «Apunta al cel» i astre amb què es quadra
+const sensor=new Sensor();const cam={on:false,flux:null,llum:false,fov:llegeix("camfov",64)}; // càmera de fons; fov = angle del costat llarg
+let quadrant=null; // mode «Apunta al cel» i astre amb què es quadra
 
 // ---------- Temps i zones ----------
 const fmt={};const F=(k,o)=>fmt[k+lloc.tz]??=new Intl.DateTimeFormat(k==="sv"?"sv-SE":"ca",{timeZone:lloc.tz,...o});
@@ -96,9 +97,9 @@ function camera(){
   const a=vista.az*DEG,h=vista.alt*DEG,ca=Math.cos(a),sa=Math.sin(a),ch=Math.cos(h),sh=Math.sin(h);
   est.F=[ch*ca,-ch*sa,sh];est.R=[-sa,-ca,0];est.U=[-sh*ca,sh*sa,ch];
   if(sensor.on&&sensor.cur?.R){est.F=sensor.cur.F;est.R=sensor.cur.R;est.U=sensor.cur.U;}
-  const w=W-ins.l,b=H-ins.b-ins.t;est.k=Math.min(w,b*1.25)/(4*Math.tan(vista.fov*DEG/4));est.cx=cx;est.cy=cy;
+  const w=W-ins.l,b=H-ins.b-ins.t;est.k=Math.min(w,b*1.25)/(4*Math.tan(vista.fov*DEG/4));est.cx=cx;est.cy=cy;if(cam.on)encaixaCam();
 }
-const pro=h=>{const d=dot(h,est.F);if(d<-.75)return null;const q=2*est.k/(1+d);return[est.cx+q*dot(h,est.R),est.cy-q*dot(h,est.U)];};
+const pro=h=>{const d=dot(h,est.F);if(cam.on){if(d<.12)return null;const q=est.k/d;return[est.cx+q*dot(h,est.R),est.cy-q*dot(h,est.U)];}if(d<-.75)return null;const q=2*est.k/(1+d);return[est.cx+q*dot(h,est.R),est.cy-q*dot(h,est.U)];};
 const despro=(x,y)=>{const a=(x-est.cx)/(2*est.k),b=-(y-est.cy)/(2*est.k),r=a*a+b*b,p=[2*a/(1+r),2*b/(1+r),(1-r)/(1+r)];return[0,1,2].map(i=>p[0]*est.R[i]+p[1]*est.U[i]+p[2]*est.F[i]);};
 const visible=h=>{if(h[2]>.22)return true;const p=altaz(h);return p.alt>alturaHoritzo(p.az);};
 
@@ -152,8 +153,9 @@ const nomEst=e=>e.nom||(e.des?`${e.des} ${CONST_CA[e.c]?deConst(e.c).replace(/^(
 function dibuixa(){
   const D=Math.min(devicePixelRatio||1,2),c=$("dib");if(c.width!==Math.round(W*D)||c.height!==Math.round(H*D)){c.width=Math.round(W*D);c.height=Math.round(H*D);}
   G.setTransform(D,0,0,D,0,0);G.clearRect(0,0,W,H);etiq=[];
-  if(!pintaGL)fons2D();
-  const par=visita?.parades[visita.i],actius=par?.con||(sel?.tipus==="con"?[sel.id]:[]),nit=lim((-4-(capa.aire?est.sol:-30))/8,0,1);
+  if(!pintaGL&&!cam.on)fons2D();
+  const par=visita?.parades[visita.i],actius=par?.con||(sel?.tipus==="con"?[sel.id]:[]),nit=cam.on?1:lim((-4-(capa.aire?est.sol:-30))/8,0,1);
+  if(cam.on)est.lim=Math.max(est.lim,4);
   if(capa.graella){G.lineWidth=1;G.strokeStyle="rgba(120,160,190,.28)";
     for(let a=15;a<90;a+=15)traca([...Array(37)].map((_,i)=>{const z=i*10*DEG,h=a*DEG;return[Math.cos(h)*Math.cos(z),-Math.cos(h)*Math.sin(z),Math.sin(h)];}),true);
     for(let z=0;z<360;z+=30)traca([0,15,30,45,60,75,89].map(a=>[Math.cos(a*DEG)*Math.cos(z*DEG),-Math.cos(a*DEG)*Math.sin(z*DEG),Math.sin(a*DEG)]),true);
@@ -169,6 +171,8 @@ function dibuixa(){
     if(par?.lin.length){G.lineWidth=2.6;G.strokeStyle="#ff8169";G.setLineDash([9,5]);for(const s of par.lin)traca(s.map(h=>HIP.get(h).v));G.setLineDash([]);}
     G.globalAlpha=1;
   }
+  // Amb la càmera, cercles buits: a dins s’hi ha de veure l’estrella real
+  if(cam.on){G.lineWidth=1.4;for(const e of EST){if(e.m>3.3)break;const h=hor(est.M,e.v),p=visible(h)&&pro(h);if(p){G.beginPath();G.arc(...p,5+(3.3-e.m)*1.5,0,7);G.strokeStyle=e.bv>1.2?"rgba(255,205,165,.9)":"rgba(225,236,255,.9)";G.stroke();}}}
   // Punts cardinals i vents
   const VENTS=[["N","Tramuntana"],["NE","Gregal"],["E","Llevant"],["SE","Xaloc"],["S","Migjorn"],["SO","Garbí"],["O","Ponent"],["NO","Mestral"]];
   VENTS.forEach(([s,v],i)=>{const z=i*45*DEG,e=-1.6*DEG,p=pro([Math.cos(e)*Math.cos(z),-Math.cos(e)*Math.sin(z),Math.sin(e)]);
@@ -176,8 +180,9 @@ function dibuixa(){
   // Cossos del sistema solar
   for(const c of [...COS].reverse()){if(c===cos("Mercury")&&c.m>3)continue;const p=visible(c.h)&&pro(c.h);if(!p||p[0]<-60||p[0]>W+60)continue;
     const r=mida(c);if(PLANETA[c.id]&&c.m>est.lim+1.5)continue;
-    if(est.solar&&c.id==="Moon")continue;
-    if(est.solar&&c.id==="Sun")solEclipsat(...p,r);
+    if(cam.on){G.beginPath();G.arc(...p,PLANETA[c.id]?11:Math.max(12,(c.id==="Sun"?est.rs:est.rl)*est.k+4),0,7);G.lineWidth=2;G.strokeStyle=c.col||"#f3f1e6";G.stroke();}
+    else if(est.solar&&c.id==="Moon")continue;
+    else if(est.solar&&c.id==="Sun")solEclipsat(...p,r);
     else if(c.id==="Moon")lluna(...p,r);
     else{const g=G.createRadialGradient(...p,r*.6,...p,r*(c.id==="Sun"?6:3.4));g.addColorStop(0,c.col+"99");g.addColorStop(1,c.col+"00");disc(...p,r*(c.id==="Sun"?6:3.4),g);disc(...p,r,c.col);
       if(c.id==="Saturn"){G.beginPath();G.ellipse(...p,r*2.1,r*.6,-.35,0,7);G.strokeStyle="#f3dfae";G.lineWidth=1.3;G.stroke();}}
@@ -233,13 +238,13 @@ function quadre(ara){
   else if(viu&&Math.abs(Date.now()-T)>2000){T=Date.now();if(T>nit.b)nit=calculaNit(T),liniaNit();brut=true;}
   // En un esdeveniment, la vista segueix l’astre mentre es mou l’hora
   if(visita?.ev&&!anim&&!visita.lliure&&visita.parades[0].cos&&visita.t!==T){visita.t=T;const p=on(cos(visita.parades[0].cos),T);vista.az=p.az;vista.alt=lim(Math.max(p.alt,Math.min(vista.fov*.3,28)),-10,89);brut=true;}
-  const rl=visita?.baix?.03:1;if(rl!==relleu){relleu=rl;brut=true;}
+  const rl=cam.on?0:visita?.baix?.03:1;if(rl!==relleu){relleu=rl;brut=true;}
   if(sensor.on){if(sensor.pas(dt,ara)){const p=altaz(sensor.cur.F);vista.az=p.az;vista.alt=p.alt;brut=true;}avisos();}
   if(Math.abs(cx-mides.x)+Math.abs(cy-mides.y)>.3){const q=1-Math.exp(-dt/130);cx+=(mides.x-cx)*q;cy+=(mides.y-cy)*q;brut=true;}
   if(visita?.auto&&!anim&&!parla.actiu&&ara>visita.fi)visita.i<visita.parades.length-1?parada(visita.i+1):autoVisita(false);
   if(document.hidden)return;
   if(brut){if(est.t!==T||brut==="tot")calcula();camera();dibuixa();}
-  if(pintaGL&&(brut||(!quiet.matches&&ara-ultD>45))){ultD=ara;pintaGL({...est,W,H,aire:capa.aire?1:0,sol:capa.aire?est.sol:-30,temps:quiet.matches?0:ara/1000%1000+.01,creix:lim(Math.pow(75/vista.fov,.35),.85,1.7)*lim(Math.min(W,H)/800,.8,1.15)});}
+  if(pintaGL&&!cam.on&&(brut||(!quiet.matches&&ara-ultD>45))){ultD=ara;pintaGL({...est,W,H,aire:capa.aire?1:0,sol:capa.aire?est.sol:-30,temps:quiet.matches?0:ara/1000%1000+.01,creix:lim(Math.pow(75/vista.fov,.35),.85,1.7)*lim(Math.min(W,H)/800,.8,1.15)});}
   if(brut&&ara-ultUI>120){ultUI=ara;ui();}
   brut=false;
 }
@@ -452,17 +457,53 @@ async function obreApunta(){
   atura();anim=null;viu=true;vista.fov=60;sel=visita=null;avisDit="";$("avis").hidden=true;posaT(Date.now());
 }
 function tancaApunta(){
-  if(!sensor.on)return;sensor.para();quadrant=null;$("bApunta").setAttribute("aria-pressed","false");$("avis").hidden=true;avisDit="";
+  if(!sensor.on)return;tancaCam();sensor.para();quadrant=null;$("bApunta").setAttribute("aria-pressed","false");$("avis").hidden=true;avisDit="";
   try{bloqueig?.release();}catch{}bloqueig=null;vista.alt=lim(vista.alt,-12,89);brut=true;
 }
 $("bApunta").onclick=()=>{if(sensor.on){tancaApunta();if(mode==="apunta")inici();}else obreApunta();};
 $("bApunta").hidden=!(self===top&&isSecureContext&&window.DeviceOrientationEvent&&matchMedia("(pointer:coarse)").matches);
+// Col·loca el vídeo perquè el seu centre caigui a la creu, i dona la mateixa escala al mapa
+function encaixaCam(){
+  const v=$("cam"),w=v.videoWidth,h=v.videoHeight;if(!w)return;
+  const baix=ins.l?H-ins.b:$("panell").getBoundingClientRect().top+12,s=Math.max(2*Math.max(cx-ins.l,W-cx)/w,2*Math.max(cy,baix-cy)/h);
+  v.style.transform=`translate(${(cx-w*s/2).toFixed(1)}px,${(cy-h*s/2).toFixed(1)}px) scale(${s.toFixed(4)})`;
+  est.k=Math.max(w,h)*s/2/Math.tan(cam.fov*DEG/2);vista.fov=lim(2*Math.atan((W-ins.l)/2/est.k)/DEG,8,150);
+}
+async function obreCam(){
+  const v=$("cam");let f;
+  try{f=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},resizeMode:{ideal:"none"}}});}
+  catch(e){if(sensor.on&&mode==="apunta")panellApunta(e.name==="NotAllowedError"?"No hi ha permís per fer servir la càmera. Activa’l als permisos del navegador per a aquesta web.":"No s’ha pogut obrir la càmera. Potser la fa servir una altra aplicació.");return;}
+  if(!sensor.on){f.getTracks().forEach(t=>t.stop());return;}
+  cam.flux?.getTracks().forEach(t=>t.stop());cam.flux=f;v.srcObject=f;try{await v.play();}catch{}
+  if(cam.flux!==f)return;
+  if(!cam.on)cam.abans=vista.fov;cam.on=true;v.hidden=false;$("gl").hidden=true;if(est.sol<-8)mesLlum(true);else tot();
+  if(mode==="apunta"&&!quadrant)panellApunta();
+}
+function tancaCam(){
+  cam.flux?.getTracks().forEach(t=>t.stop());cam.flux=null;if(!cam.on)return;
+  cam.on=false;$("cam").srcObject=null;$("cam").hidden=true;$("gl").hidden=false;vista.fov=cam.abans||60;tot();
+}
+// De nit: exposició llarga si la càmera ho permet (Android) i imatge aclarida
+function mesLlum(x){
+  cam.llum=x;$("cam").classList.toggle("llum",x);tot();
+  try{const t=cam.flux.getVideoTracks()[0],c=t.getCapabilities?.()||{};
+    if(c.exposureMode?.includes("manual")&&c.exposureTime)t.applyConstraints({advanced:[x?{exposureMode:"manual",exposureTime:Math.min(c.exposureTime.max,1250),...(c.iso?{iso:Math.min(c.iso.max,3200)}:{})}:{exposureMode:"continuous"}]}).catch(()=>{});}catch{}
+}
+document.addEventListener("visibilitychange",()=>{if(!cam.on)return;if(document.hidden)cam.flux?.getTracks().forEach(t=>t.stop());else obreCam();});
+function panellCam(missatge){
+  $("panell").innerHTML=`<div class="cap"><span>${esc(lloc.nom)}, càmera i mapa</span><button id="surt">Surt</button></div><p>${esc(missatge||(sensor.quadrat?"Toca un punt del cel per saber què és. Si es desvia, torna a arrossegar el mapa.":"Arrossega el mapa fins que un cercle caigui sobre l’astre real; la Lluna és la més fàcil. Després, toca un punt per saber què és."))}</p>
+  <div class="fila"><button id="llum" aria-pressed="${cam.llum}">Més llum</button><button id="zero">Restableix</button><button id="senseCam">Sense càmera</button></div>`;
+  $("surt").onclick=()=>{tancaApunta();inici();};$("llum").onclick=()=>{mesLlum(!cam.llum);$("llum").setAttribute("aria-pressed",cam.llum);};
+  $("zero").onclick=()=>{sensor.quadre=sensor.incl=0;sensor.quadrat=false;cam.fov=64;desa("camfov",64);brut=true;panellCam();};
+  $("senseCam").onclick=()=>{tancaCam();panellApunta();};$("panell").scrollTop=0;mides();brut=true;
+}
 function panellApunta(missatge){
+  if(cam.on){mode="apunta";quadrant=null;return panellCam(missatge);}
   mode="apunta";quadrant=null;
   const txt=missatge||(sensor.estat==="relatiu"?"Aquest mòbil no té brúixola. Quadra’l amb un astre perquè la pantalla coincideixi amb el cel.":sensor.quadrat?"Ja l’has quadrat. Si el cel es desvia, torna-hi.":"Mou el mòbil i la pantalla mostrarà el que té al darrere. La brúixola es pot desviar uns quants graus: quadra-la amb un astre que reconeguis. Toca una estrella per saber quina és.");
   $("panell").innerHTML=`<div class="cap"><span>${esc(lloc.nom)}, ara</span><button id="surt">Surt</button></div><h2>Apunta al cel</h2><p>${esc(txt)}</p>
-  <div class="fila"><button class="pri" id="quadra">${sensor.quadrat?"Comprova-ho amb un altre astre":"Quadra-ho amb un astre"}</button>${est.sol<-8?'<button id="tAra">Visita del que es veu ara</button>':""}</div>`;
-  $("surt").onclick=()=>{tancaApunta();inici();};$("quadra").onclick=triaAstre;if($("tAra"))$("tAra").onclick=()=>comenca(true);
+  <div class="fila">${navigator.mediaDevices?.getUserMedia?'<button class="pri" id="ambCam">Obre la càmera</button>':""}<button id="quadra">${sensor.quadrat?"Comprova-ho amb un altre astre":"Quadra-ho amb un astre"}</button>${est.sol<-8?'<button id="tAra">Visita del que es veu ara</button>':""}</div>`;
+  $("surt").onclick=()=>{tancaApunta();inici();};$("quadra").onclick=triaAstre;if($("ambCam"))$("ambCam").onclick=obreCam;if($("tAra"))$("tAra").onclick=()=>comenca(true);
   $("panell").scrollTop=0;mides();brut=true;
 }
 // Astres fàcils de reconèixer; mai el Sol, ni res massa a prop del zenit, on l’azimut no és precís
@@ -525,14 +566,15 @@ $("q").oninput=cerca;$("q").onkeydown=e=>{if(e.key==="Enter")$("res").querySelec
 
 // Arrossegar, pessigar, roda i toc
 const D=$("dib"),dits=new Map();let mogut=0,sep=0;
-const zoom=(f,x,y)=>{if(sensor.on)x=null;if(anim){T=anim.b.T;anim=null;}const v=lim(vista.fov*f,8,150);camera();const a=x!=null&&altaz(despro(x,y));vista.fov=v;if(a){camera();const b=altaz(despro(x,y));if(vista.alt<75){vista.az=mod(vista.az+mod(a.az-b.az+180,360)-180,360);vista.alt=lim(vista.alt+a.alt-b.alt,-12,89);}}brut=true;};
+const zoom=(f,x,y)=>{if(cam.on){cam.fov=lim(cam.fov*f,30,110);desa("camfov",cam.fov);brut=true;return;}if(sensor.on)x=null;if(anim){T=anim.b.T;anim=null;}const v=lim(vista.fov*f,8,150);camera();const a=x!=null&&altaz(despro(x,y));vista.fov=v;if(a){camera();const b=altaz(despro(x,y));if(vista.alt<75){vista.az=mod(vista.az+mod(a.az-b.az+180,360)-180,360);vista.alt=lim(vista.alt+a.alt-b.alt,-12,89);}}brut=true;};
 D.onpointerdown=e=>{tancaPops();D.setPointerCapture(e.pointerId);dits.set(e.pointerId,[e.clientX,e.clientY]);mogut=dits.size>1?99:0;sep=0;};
 D.onpointermove=e=>{const a=dits.get(e.pointerId);if(!a)return;const b=[e.clientX,e.clientY];
   if(dits.size===2){dits.set(e.pointerId,b);const [p,q]=[...dits.values()],s=Math.hypot(p[0]-q[0],p[1]-q[1]);if(sep)zoom(sep/s,(p[0]+q[0])/2,(p[1]+q[1])/2);sep=s;return;}
-  mogut+=Math.hypot(b[0]-a[0],b[1]-a[1]);if(mogut<5||sensor.on)return;if(anim){T=anim.b.T;anim=null;}
+  mogut+=Math.hypot(b[0]-a[0],b[1]-a[1]);if(cam.on&&mogut>=12&&!quadrant){dits.set(e.pointerId,b);const g=1/(est.k*DEG);sensor.arrossega((b[0]-a[0])*g,(b[1]-a[1])*g);brut=true;return;}
+  if(mogut<5||sensor.on)return;if(anim){T=anim.b.T;anim=null;}
   if(visita?.ev)visita.lliure=true;
   dits.set(e.pointerId,b);const g=1/(est.k*DEG);vista.az=mod(vista.az-(b[0]-a[0])*g/Math.max(.18,Math.cos(vista.alt*DEG)),360);vista.alt=lim(vista.alt+(b[1]-a[1])*g,-12,89);brut=true;};
-D.onpointerup=D.onpointercancel=e=>{if(!dits.delete(e.pointerId))return;sep=0;if(mogut<(sensor.on?30:5)&&e.type==="pointerup"&&!dits.size)toca(e.clientX,e.clientY,e.pointerType==="touch"?26:16);};
+D.onpointerup=D.onpointercancel=e=>{if(!dits.delete(e.pointerId))return;sep=0;if(cam.on&&mogut>=12&&!dits.size&&mode==="apunta"&&!quadrant)panellCam();if(mogut<(cam.on?12:sensor.on?30:5)&&e.type==="pointerup"&&!dits.size)toca(e.clientX,e.clientY,e.pointerType==="touch"?26:16);};
 D.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(lim(e.deltaY,-120,120)*.0016),e.clientX,e.clientY);},{passive:false});
 function toca(x,y,R){
   if(quadrant)return; // un toc accidental no ha d’interrompre el calibratge
