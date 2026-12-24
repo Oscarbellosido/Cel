@@ -259,7 +259,8 @@ function comTrobar(p){
   return`Mira <b>${rumb(p.az)}</b>, a uns ${Math.round(p.alt)}° d’altura: ${n===1?"un puny":n+" punys"} amb el braç estirat des de l’horitzó.`;
 }
 function ui(){
-  $("tLloc").textContent=lloc.nom;$("tData").textContent=`${dataLl(T)}, ${hm(T)}`;
+  $("tLloc").textContent=lloc.nom;$("tData").textContent=`${viu?"Ara":"Simulat"}: ${dataLl(T)}, ${hm(T)}`;$("tData").classList.toggle("sim",!viu);
+  if($("rellotge")){$("rellotge").hidden=viu;$("rTxt").innerHTML=`Ara són ${hm(Date.now()).startsWith("01")?"la":"les"} <b>${hm(Date.now()).replace(/^0/,"")}</b>. Al mapa veus el cel ${aLes(T,"de")} del ${dataLl(T)}.`;}
   $("hora").value=(T-nit.a)/(nit.b-nit.a)*1000;$("hora").setAttribute("aria-valuetext",hm(T));
   $("bAra").classList.toggle("viu",viu);$("bAra").disabled=viu;
   if(document.activeElement!==$("quan"))$("quan").value=local(T);
@@ -288,17 +289,18 @@ function inici(){
   if(!nit.fosc)frase.push("No s’arriba a fer prou fosc per fer la visita: prova una altra data.");
   const ara=viu&&est.sol<-8;
   $("panell").innerHTML=`<h1>${mateixa?"El cel d’aquesta nit":"El cel del "+esc(d1)}</h1><p>${frase.join(" ")}</p>
-  <div class="fila"><button class="pri" id="tNit"${nit.fosc?"":" disabled"}>Comença la visita guiada</button>${ara?'<button id="tAra">Només el que es veu ara</button>':""}<button id="tAgenda">Agenda</button></div><p class="com" id="proper" hidden></p>
+  <div class="fila"><button class="pri" id="tNit"${nit.fosc?"":" disabled"}>Comença la visita guiada</button>${ara?'<button id="tAra">Només el que es veu ara</button>':""}<button id="tAgenda">Agenda</button></div><div class="com" id="rellotge" hidden><p id="rTxt"></p><button id="rAra">Veure el cel d’ara</button></div><p class="com" id="proper" hidden></p>
   ${nit.astres.length?`<ul class="astres">${nit.astres.map((a,i)=>`<li><button data-i="${i}"><b>${a.o.id==="Moon"?esc(nit.nomFase)+`, ${Math.round(nit.il*100)}%`:a.o.nom}</b><span>${quanEsVeu(a)}</span><i><s style="left:${lim(pct(a.de),0,100)}%;right:${lim(100-pct(a.fins),0,100)}%"></s></i></button></li>`).join("")}</ul>`:""}`;
-  $("tAgenda").onclick=()=>obreAgenda();properEsd();
+  $("tAgenda").onclick=()=>obreAgenda();properEsd();$("rAra").onclick=()=>$("bAra").click();
   $("tNit").onclick=()=>comenca(false);if(ara)$("tAra").onclick=()=>comenca(true);
-  $("panell").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const a=nit.astres[b.dataset.i],h=altaz(cos(a.o.id).h);if(est.sol<-4&&h.alt>5)tria(a.o,true);else{manual();tria(a.o,true,Math.round(a.max.t));}});
-  $("panell").scrollTop=0;mides();
+  $("panell").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const a=nit.astres[b.dataset.i],h=altaz(cos(a.o.id).h);if(est.sol<-4&&h.alt>5)tria(a.o,true);else{manual();tria(a.o,true,Math.round(a.max.t));salt=true;}});
+  ui();$("panell").scrollTop=0;mides();
 }
+let salt=false; // cert si s’ha canviat l’hora només per ensenyar un planeta
 function tria(o,vola_,t=T){
   sel=o;visita=null;quadrant=null;parla.para();mode="info";tria.t=null;
   $("panell").innerHTML=`<div class="cap"><span>${{estrella:"Estrella",con:"Constel·lació",dso:esc(o.cl||""),cos:o.id==="Sun"?"Estrella":o.id==="Moon"?"Satèl·lit de la Terra":"Planeta"}[o.tipus]}</span><button id="tanca">Tanca</button></div><h2>${esc(o.tipus==="estrella"?nomEst(o):o.nom)}</h2><div id="dades"></div><button id="centra">Centra’l a la vista</button>`;
-  $("centra").hidden=sensor.on;$("tanca").onclick=inici;$("centra").onclick=()=>miraA(o);
+  salt=false;$("centra").hidden=sensor.on;$("tanca").onclick=()=>salt?(salt=false,avui()):inici();$("centra").onclick=()=>miraA(o);
   T===t?0:tria.t=t;dades(t);mides();$("panell").scrollTop=0;
   if(vola_)miraA(o,o.tipus==="con"?Math.min(vista.fov,58):Math.min(vista.fov,48),t);brut=true;
 }
@@ -537,7 +539,7 @@ function quadraAmb(o,avis){
 // ---------- Controls ----------
 function atura(){ritme=1;$("bPlay").setAttribute("aria-pressed","false");$("bPlay").setAttribute("aria-label","Accelera el temps");}
 $("bPlay").onclick=()=>{if(ritme>1){atura();ui();return;}if(visita?.auto)autoVisita(false);if(anim)T=anim.b.T,anim=null;viu=false;if(T>=nit.b-MIN||T<nit.a)T=nit.a;ritme=900;$("bPlay").setAttribute("aria-pressed","true");$("bPlay").setAttribute("aria-label","Atura el temps");ui();};
-$("hora").oninput=e=>{manual();anim=null;if(visita?.auto)autoVisita(false);$("panell").querySelectorAll("[data-t]").forEach(b=>b.setAttribute("aria-pressed",false));T=Math.round(nit.a+e.target.value/1000*(nit.b-nit.a));tot();ui();};
+$("hora").oninput=e=>{salt=false;manual();anim=null;if(visita?.auto)autoVisita(false);$("panell").querySelectorAll("[data-t]").forEach(b=>b.setAttribute("aria-pressed",false));T=Math.round(nit.a+e.target.value/1000*(nit.b-nit.a));tot();ui();};
 $("bAra").onclick=()=>{if(visita?.ev)visita=null;atura();anim=null;viu=true;posaT(Date.now());};
 function posaT(t){T=t;nit=calculaNit(T);liniaNit();calcula();sel?(ui(),dades()):inici();tot();ui();}
 const POPS=[["bLloc","pLloc"],["bCerca","pCerca"],["bCapes","pCapes"]];
@@ -594,6 +596,7 @@ addEventListener("keydown",e=>{
   else if(visita&&e.key==="ArrowLeft"&&e.target!==D){if(visita.i&&!visita.ev)parada(visita.i-1);}
   else if(e.key.startsWith("Arrow")&&(e.target===D||e.target===document.body)){anim=null;if(e.key==="ArrowLeft")vista.az=mod(vista.az-d,360);if(e.key==="ArrowRight")vista.az=mod(vista.az+d,360);if(e.key==="ArrowUp")vista.alt=lim(vista.alt+d,-12,89);if(e.key==="ArrowDown")vista.alt=lim(vista.alt-d,-12,89);brut=true;e.preventDefault();}
 });
+setInterval(()=>{if(!document.hidden&&!anim)ui();},15000);
 addEventListener("resize",()=>{mides(true);liniaNit();});
 const ro=new ResizeObserver(()=>mides());ro.observe($("panell"));
 document.fonts?.ready.then(()=>brut=true);

@@ -28,6 +28,8 @@ nav{display:flex;gap:8px;flex:none}
 #avis button{margin-left:8px}
 .tria{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 #bLloc{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline;text-align:left;line-height:1.2;padding-block:8px}
+#bLloc #tData.sim{color:var(--accent)}
+#rellotge{margin-top:14px}#rellotge p{margin-bottom:8px}
 #tData{color:var(--suau);font-variant-numeric:lining-nums tabular-nums}
 .pop{position:fixed;top:66px;right:16px;width:min(330px,calc(100vw - 32px));max-height:calc(100% - 170px);overflow:auto;background:var(--placa);border:1px solid var(--ratlla);border-radius:8px;padding:16px;z-index:3}
 #pLloc{right:auto;left:16px}
