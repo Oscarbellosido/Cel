@@ -45,7 +45,7 @@ nav{display:flex;gap:8px;flex:none}
 #res button:hover{background:var(--ratlla)}#res span,#res li:not(:has(button)){color:var(--suau)}
 #panell{position:fixed;left:16px;top:74px;width:348px;max-height:calc(100% - 176px);overflow:auto;background:var(--placa);border-radius:8px;padding:22px;scrollbar-width:thin;scrollbar-color:var(--ratlla) transparent}
 #panell .suau{color:var(--suau)}
-.fila{display:flex;gap:8px;flex-wrap:wrap}.fila .pri{flex:1 1 auto}
+.fila{display:flex;gap:8px;flex-wrap:wrap}.fila .pri{flex:1 1 auto}.fila.si{margin-bottom:10px}.fila.si+.suau{margin-bottom:6px}
 .cap{display:flex;justify-content:space-between;align-items:center;color:var(--suau);font-size:15px;margin:-12px -8px -4px 0}
 .cap button{border-color:transparent;padding-inline:8px;font-size:15px}
 .astres{list-style:none;margin:18px 0 0;padding:0}

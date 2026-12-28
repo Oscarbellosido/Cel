@@ -92,12 +92,15 @@ class Sensor{
 // Busca el punt lluminós petit més clar a prop de (x, y) en una imatge RGBA. Descarta vores i finestres:
 // un punt ha de ser més clar que tot el que l’envolta a distància r. Torna null si no n’hi ha cap.
 function puntBrillant(d,w,h,x,y,R,r){
-  const lum=(a,b)=>{a=Math.round(a);b=Math.round(b);if(a<1||b<1||a>=w-1||b>=h-1)return 255;let s=0;for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){const k=4*((b+j)*w+a+i);s+=d[k]*.3+d[k+1]*.59+d[k+2]*.11;}return s/9;};
+  const lum=(a,b)=>{a=Math.round(a);b=Math.round(b);if(a<1||b<1||a>=w-1||b>=h-1)return -1;let s=0;for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){const k=4*((b+j)*w+a+i);s+=d[k]*.3+d[k+1]*.59+d[k+2]*.11;}return s/9;};
   let m=null;
   for(let b=Math.max(1,Math.round(y-R));b<=y+R;b++)for(let a=Math.max(1,Math.round(x-R));a<=x+R;a++){
     const q=Math.hypot(a-x,b-y);if(q>R)continue;const c=lum(a,b);let v=-1;
     for(let i=0;i<12&&c-v>6;i++)v=Math.max(v,lum(a+r*Math.cos(i*Math.PI/6),b+r*Math.sin(i*Math.PI/6)));
-    const n=(c-v)*(1-.4*q/R);if(c-v>6&&(!m||n>m.n))m={n,x:a,y:b};}
+    const n=(c-v)*(1-.4*q/R);if(c-v>6&&(!m||n>m.n))m={n,x:a,y:b,c:c-v};}
+  if(m){ // centre de la taca, no només el píxel més clar
+    const t=lum(m.x,m.y)-m.c/2;let s=0,sx=0,sy=0;for(let b=Math.ceil(m.y-r);b<=m.y+r;b++)for(let a=Math.ceil(m.x-r);a<=m.x+r;a++)if(Math.hypot(a-m.x,b-m.y)<r&&lum(a,b)>t){s++;sx+=a;sy+=b;}
+    if(s){m.x=sx/s;m.y=sy/s;}}
   return m;
 }
 // Troba el gir, la inclinació i, amb dos punts o més, l’angle de la càmera que fan coincidir els astres amb la imatge.
@@ -124,4 +127,45 @@ function resolParells(cru,nord,parells,ini){
   }
   const e=[];for(let i=0;i<parells.length;i++)e.push(Math.hypot(millor.r[2*i],millor.r[2*i+1]));
   return{quadre:difAz(millor.p[0],0),incl:millor.p[1],fov:millor.p[2],error:Math.max(...e)};
+}
+
+// Tots els punts petits i aïllats d’una imatge RGBA, de més clar a menys. r: distància a la qual ja ha de ser fosc
+function puntsBrillants(d,w,h,r,max=30){
+  const g=new Float32Array(w*h),b=new Float32Array(w*h),q=Math.max(2,Math.round(r/3)),out=[];
+  for(let i=0,k=0;i<g.length;i++,k+=4)g[i]=d[k]*.3+d[k+1]*.59+d[k+2]*.11;
+  for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++)b[i]=(g[i-w-1]+g[i-w]+g[i-w+1]+g[i-1]+g[i]+g[i+1]+g[i+w-1]+g[i+w]+g[i+w+1])/9;
+  const an=[];for(let i=0;i<12;i++)an.push(Math.round(r*Math.sin(i*Math.PI/6))*w+Math.round(r*Math.cos(i*Math.PI/6)));
+  const m=Math.ceil(r)+1;
+  for(let y=m;y<h-m;y++)for(let x=m,i=y*w+m;x<w-m;x++,i++){
+    const c=b[i];if(c-b[i+an[0]]<7||c-b[i+an[6]]<7||c<b[i-1]||c<b[i+1]||c<b[i-w]||c<b[i+w])continue;
+    let a=255,z=0;for(const k of an){const v=b[i+k];if(v<a)a=v;if(v>z)z=v;}
+    if(c-z<7||z-a>(c-z)*.8+6)continue; // vores, finestres i façanes
+    let cim=true;for(let j=-q;cim&&j<=q;j++)for(let k=-q;k<=q;k++)if(b[i+j*w+k]>c){cim=false;break;}
+    if(cim&&!out.some(p=>Math.abs(p.x-x)<=q&&Math.abs(p.y-y)<=q))out.push({x,y,n:c-z});}
+  return out.sort((a,b)=>b.n-a.n).slice(0,max);
+}
+// Quin astre és el punt tocat? Prova cada candidat i valora quant s’hauria de moure el mapa, la brillantor
+// i si els altres punts de la imatge cauen on hi hauria d’haver altres astres.
+// cand: {o, h, m}; punt i punts: {u, v, n} en mitjos costats llargs. Torna [{o, p, dAz, suport:[o…]}] amb p de 0 a 1.
+function proposa({cru,nord,cand,punt,punts,parells,ini,quadrat}){
+  const k=Math.PI/180,r=[],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const lluny=(a,b)=>Math.hypot(a.u-b.u,a.v-b.v),altres=punts.filter(p=>lluny(p,punt)>.03&&!parells.some(q=>lluny(p,q)<.03)),dens=altres.length/2.2;
+  for(const c of cand){
+    if(parells.some(q=>q.o===c.o))continue;
+    const s=resolParells(cru,nord,[...parells,{h:c.h,u:punt.u,v:punt.v}],ini),dAz=difAz(s.quadre,ini.quadre);if(Math.abs(s.incl)>10||s.error>3)continue;
+    const base=parells.length?(s.error/.9)**2+((s.fov-ini.fov)/10)**2:(dAz/(quadrat?3:13))**2+((s.incl-ini.incl)/2.2)**2;
+    let nota=-.5*base-.6*Math.max(-2.5,c.m)-(punt.gran&&c.m>-3?3:0);const suport=[];
+    // Un planeta brillant no pot ser el punt feble del costat d’un altre de molt més clar
+    if(c.m<0&&altres.some(p=>lluny(p,punt)<.15&&p.n>punt.n*1.8))nota-=2.5;
+    const g=nord+s.quadre,[F,U]=inclina(giraAz(cru.F,g),giraAz(cru.U,g),s.incl),R=[F[1]*U[2]-F[2]*U[1],F[2]*U[0]-F[0]*U[2],F[0]*U[1]-F[1]*U[0]],f=1/Math.tan(s.fov*k/2),fets=new Set();
+    for(const e of cand){if(e.o===c.o||parells.some(q=>q.o===e.o))continue;const d=dot(e.h,F);if(d<.3)continue;
+      const u=f*dot(e.h,R)/d,v=f*dot(e.h,U)/d,L=Math.hypot(u-punt.u,v-punt.v),tol=.018+L*.1;let m=null;
+      for(const p of altres){const q=Math.hypot(p.u-u,p.v-v);if(q<tol&&!fets.has(p)&&!(e.m<c.m-.8&&p.n<punt.n*.7)&&!(e.m>c.m+.8&&p.n>punt.n*1.4)&&(!m||q<m.q))m={q,p};}
+      if(!m)continue;const guany=Math.log(.5*Math.exp(-2*(m.q/tol)**2)/(dens*Math.PI*tol*tol+.04));
+      if(guany>.3){fets.add(m.p);suport.push({o:e.o,guany});}}
+    suport.sort((a,b)=>b.guany-a.guany);nota+=suport.slice(0,3).reduce((t,x)=>t+Math.min(2.5,x.guany),0);
+    r.push({o:c.o,nota,dAz,suport:suport.slice(0,3).map(x=>x.o)});}
+  // També pot no ser cap d’aquests: un avió, un satèl·lit, un llum o una estrella més feble
+  const z=Math.exp(-3)+r.reduce((t,x)=>t+Math.exp(x.nota),0);
+  return r.map(x=>({...x,p:Math.exp(x.nota)/z})).sort((a,b)=>b.p-a.p);
 }
