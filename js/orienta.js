@@ -24,7 +24,7 @@ function baseSensor(al,be,ga,gir=0){
 // Llegeix els sensors. avisa(estat): "ok" | "pla" (cal posar-lo pla) | "relatiu" (sense brúixola) | "cap"
 class Sensor{
   constructor(){this.on=false;this.reinicia();}
-  reinicia(){this.cru=null;this.cur=null;this.nord=null;this.quadre=0;this.incl=0;this.quadrat=false;this.estat="espera";this.hist=[];}
+  reinicia(){this.cru=null;this.cur=null;this.nord=null;this.quadre=0;this.incl=0;this.gelat=null;this.quadrat=false;this.estat="espera";this.hist=[];}
   // S’ha de cridar des d’un clic: l’iPhone demana permís
   async engega(){
     const D=window.DeviceOrientationEvent;
@@ -52,10 +52,12 @@ class Sensor{
     }else{this.nord=0;this.estat=this.tipus==="deviceorientationabsolute"||e.absolute||this.quadrat?"ok":"relatiu";}
     this.cru=b;
   }
+  // Amb la imatge congelada, el mapa es queda amb l’orientació d’aquell instant
+  gela(x){if(x&&this.cru)this.gelat={cru:this.cru,nord:this.nord||0};else{if(this.gelat&&this.quadrat)this.nord=this.gelat.nord;this.gelat=null;}this.hist=[];}
   // Suavitza el tremolor. Torna true si la vista ha canviat.
   pas(dt,ara){
     if(!this.cru)return false;
-    const g=(this.nord||0)+this.quadre,[F,U]=inclina(giraAz(this.cru.F,g),giraAz(this.cru.U,g),this.incl),c=this.cur;
+    const {cru,nord}=this.gelat||this,g=(nord||0)+this.quadre,[F,U]=inclina(giraAz(cru.F,g),giraAz(cru.U,g),this.incl),c=this.cur;
     if(!c)this.cur={F,U};
     else{const d=Math.hypot(...F.map((x,i)=>x-c.F[i]),...U.map((x,i)=>x-c.U[i]));if(d<2e-4)return this.desa(ara),false;
       const q=d>1?1:1-Math.exp(-dt/(d>.12?50:140));c.F=c.F.map((x,i)=>x+(F[i]-x)*q);c.U=c.U.map((x,i)=>x+(U[i]-x)*q);}
@@ -85,4 +87,41 @@ class Sensor{
     this.quadre=difAz(this.quadre+dAz,0);this.quadrat=true;this.estat="ok";this.hist=[];
     return{ok:true,dAz,dAlt};
   }
+}
+
+// Busca el punt lluminós petit més clar a prop de (x, y) en una imatge RGBA. Descarta vores i finestres:
+// un punt ha de ser més clar que tot el que l’envolta a distància r. Torna null si no n’hi ha cap.
+function puntBrillant(d,w,h,x,y,R,r){
+  const lum=(a,b)=>{a=Math.round(a);b=Math.round(b);if(a<1||b<1||a>=w-1||b>=h-1)return 255;let s=0;for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){const k=4*((b+j)*w+a+i);s+=d[k]*.3+d[k+1]*.59+d[k+2]*.11;}return s/9;};
+  let m=null;
+  for(let b=Math.max(1,Math.round(y-R));b<=y+R;b++)for(let a=Math.max(1,Math.round(x-R));a<=x+R;a++){
+    const q=Math.hypot(a-x,b-y);if(q>R)continue;const c=lum(a,b);let v=-1;
+    for(let i=0;i<12&&c-v>6;i++)v=Math.max(v,lum(a+r*Math.cos(i*Math.PI/6),b+r*Math.sin(i*Math.PI/6)));
+    const n=(c-v)*(1-.4*q/R);if(c-v>6&&(!m||n>m.n))m={n,x:a,y:b};}
+  return m;
+}
+// Troba el gir, la inclinació i, amb dos punts o més, l’angle de la càmera que fan coincidir els astres amb la imatge.
+// parells: {h: direcció de l’astre, u, v: punt de la imatge en mitjos costats llargs, dreta i amunt}
+function resolParells(cru,nord,parells,ini){
+  const k=Math.PI/180,esc=parells.length>1,vista=p=>{const g=nord+p[0],[F,U]=inclina(giraAz(cru.F,g),giraAz(cru.U,g),p[1]);return{F,U,R:[F[1]*U[2]-F[2]*U[1],F[2]*U[0]-F[0]*U[2],F[0]*U[1]-F[1]*U[0]]};};
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const res=p=>{const o=vista(p),f=1/Math.tan(p[2]*k/2),r=[];for(const q of parells){const d=Math.max(.05,dot(q.h,o.F));r.push((f*dot(q.h,o.R)/d-q.u)/f/k,(f*dot(q.h,o.U)/d-q.v)/f/k);}
+    // Un punt sol no diu res de la mida; la brúixola i la inclinació ja donen una idea del resultat
+    r.push(p[1]*.05,esc?(p[2]-ini.fov)*.01:0);return r;};
+  const cost=r=>r.reduce((s,x)=>s+x*x,0);let millor=null;
+  // Punt de partida: gira fins que el primer astre tingui l’azimut del punt tocat
+  const o=vista([ini.quadre,ini.incl,ini.fov]),f=1/Math.tan(ini.fov*k/2),q0=parells[0],dir=o.F.map((x,i)=>x*f+o.R[i]*q0.u+o.U[i]*q0.v);
+  for(const fov of esc?[ini.fov,55,75]:[ini.fov]){
+    let p=[ini.quadre+difAz(azDe(q0.h),azDe(dir)),ini.incl,fov],l=.01,r=res(p),c=cost(r);const n=esc?3:2;
+    for(let it=0;it<60;it++){
+      const J=[];for(let j=0;j<n;j++){const z=p.slice();z[j]+=.01;J.push(res(z).map((x,i)=>(x-r[i])/.01));}
+      const M=J.map((a,i)=>[...J.map((b,j)=>a.reduce((s,x,t)=>s+x*b[t],0)*(i===j?1+l:1)),-a.reduce((s,x,t)=>s+x*r[t],0)]);
+      for(let i=0;i<n;i++){const v=M[i][i]||1e-9;for(let j=i;j<=n;j++)M[i][j]/=v;for(let t=0;t<n;t++)if(t!==i){const w=M[t][i];for(let j=i;j<=n;j++)M[t][j]-=w*M[i][j];}}
+      const z=p.map((x,i)=>i<n?x+M[i][n]:x);z[1]=Math.max(-20,Math.min(20,z[1]));z[2]=Math.max(30,Math.min(110,z[2]));
+      const rz=res(z),cz=cost(rz);if(cz<c){const fi=c-cz<1e-10;p=z;r=rz;c=cz;l/=4;if(fi)break;}else{l*=6;if(l>1e8)break;}
+    }
+    if(!millor||c<millor.c)millor={c,p,r};
+  }
+  const e=[];for(let i=0;i<parells.length;i++)e.push(Math.hypot(millor.r[2*i],millor.r[2*i+1]));
+  return{quadre:difAz(millor.p[0],0),incl:millor.p[1],fov:millor.p[2],error:Math.max(...e)};
 }

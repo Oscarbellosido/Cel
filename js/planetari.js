@@ -28,7 +28,7 @@ if(!lloc||!isFinite(lloc.lat)||!isFinite(lloc.lon))lloc={nom:"Barcelona",lat:41.
 let obs,T=Date.now(),viu=true,ritme=1,nit,brut=true,sel=null,mode="inici",visita=null,amagat=false;
 const vista={az:180,alt:28,fov:80};let anim=null,W=1,H=1,ins={l:0,b:0,t:0},cx=0,cy=0;
 let est={};
-const sensor=new Sensor();const cam={on:false,flux:null,llum:false,fov:llegeix("camfov",64)}; // càmera de fons; fov = angle del costat llarg
+const sensor=new Sensor();const FOVCAM=74,cam={on:false,flux:null,llum:false,gel:null,guia:null,fov:llegeix("camfov",FOVCAM)}; // càmera de fons; fov = angle del costat llarg
 let quadrant=null; // mode «Apunta al cel» i astre amb què es quadra
 
 // ---------- Temps i zones ----------
@@ -201,7 +201,7 @@ function dibuixa(){
   }
   const ob=par?.dia?null:quadrant||(par?.cos?cos(par.cos):par?.v?par:sel);
   if(ob&&ob.tipus!=="con"){const h=hor(est.M,ob.tipus==="cos"?cos(ob.id).v:ob.v),p=pro(h);if(p){const r=ob.r?mida(ob)+9:16;G.strokeStyle="#ff8169";G.lineWidth=2;G.globalAlpha=visible(h)?1:.45;for(let i=0;i<4;i++){G.beginPath();G.arc(...p,r,i*Math.PI/2+.35,i*Math.PI/2+1.22);G.stroke();}G.globalAlpha=1;}}
-  if(sensor.on)guia(ob);
+  if(cam.gel)marques();else if(sensor.on)guia(ob||(cam.on&&!sensor.quadrat&&mode==="apunta"?cam.guia:null));
 }
 function fons2D(){ // Sense WebGL2: cel pla, estrelles i horitzó
   G.fillStyle=est.sol>-4?"#5f8fc0":est.sol>-12?"#1d2a4a":"#070b18";G.fillRect(0,0,W,H);
@@ -235,10 +235,11 @@ function quadre(ara){
   if(anim){const u=lim((ara-anim.i)/anim.dur,0,1),e=u<.5?4*u**3:1-(-2*u+2)**3/2;for(const k of ["az","alt","fov"])vista[k]=anim.a[k]+(anim.b[k]-anim.a[k])*e;
     vista.fov+=Math.sin(Math.PI*u)*lim(Math.abs(anim.b.az-anim.a.az)*.12,0,22);if(anim.b.T!==anim.a.T)T=anim.a.T+(anim.b.T-anim.a.T)*e;if(u===1){vista.az=mod(vista.az,360);anim=null;ui();}brut=true;}
   else if(ritme>1){T+=dt*ritme;if(T>=nit.b){T=nit.b;atura();}brut=true;}
-  else if(viu&&Math.abs(Date.now()-T)>2000){T=Date.now();if(T>nit.b)nit=calculaNit(T),liniaNit();brut=true;}
+  else if(viu&&!cam.gel&&Math.abs(Date.now()-T)>2000){T=Date.now();if(T>nit.b)nit=calculaNit(T),liniaNit();brut=true;}
   // En un esdeveniment, la vista segueix l’astre mentre es mou l’hora
   if(visita?.ev&&!anim&&!visita.lliure&&visita.parades[0].cos&&visita.t!==T){visita.t=T;const p=on(cos(visita.parades[0].cos),T);vista.az=p.az;vista.alt=lim(Math.max(p.alt,Math.min(vista.fov*.3,28)),-10,89);brut=true;}
   const rl=cam.on?0:visita?.baix?.03:1;if(rl!==relleu){relleu=rl;brut=true;}
+  if(cam.gel&&Math.abs(T-cam.gel.t)>1000){descongela();panellCam();}
   if(sensor.on){if(sensor.pas(dt,ara)){const p=altaz(sensor.cur.F);vista.az=p.az;vista.alt=p.alt;brut=true;}avisos();}
   if(Math.abs(cx-mides.x)+Math.abs(cy-mides.y)>.3){const q=1-Math.exp(-dt/130);cx+=(mides.x-cx)*q;cy+=(mides.y-cy)*q;brut=true;}
   if(visita?.auto&&!anim&&!parla.actiu&&ara>visita.fi)visita.i<visita.parades.length-1?parada(visita.i+1):autoVisita(false);
@@ -442,7 +443,7 @@ function guia(o){
 }
 let avisDit="";
 function avisos(){
-  const lluny=Math.abs(T-Date.now())>3*MIN&&!anim;
+  const lluny=Math.abs(T-Date.now())>3*MIN&&!anim&&!cam.gel;
   const k=sensor.estat==="cap"?"cap":sensor.estat==="pla"?"pla":lluny?"hora":sensor.estat==="relatiu"&&mode!=="apunta"&&!quadrant?"rel":"";
   if(k===avisDit)return;avisDit=k;const a=$("avis");a.hidden=!k;
   a.innerHTML={cap:"Aquest aparell no dona dades d’orientació. <button>Surt</button>",pla:"Posa el mòbil pla un moment, amb la pantalla amunt, perquè la brúixola trobi el nord.",hora:"El rellotge no marca l’hora d’ara. <button>Torna a ara</button>",rel:"Sense brúixola: cal quadrar-lo amb un astre. <button>Quadra’l</button>"}[k]||"";
@@ -469,7 +470,7 @@ function encaixaCam(){
   const v=$("cam"),w=v.videoWidth,h=v.videoHeight;if(!w)return;
   const baix=ins.l?H-ins.b:$("panell").getBoundingClientRect().top+12,s=Math.max(2*Math.max(cx-ins.l,W-cx)/w,2*Math.max(cy,baix-cy)/h);
   v.style.transform=`translate(${(cx-w*s/2).toFixed(1)}px,${(cy-h*s/2).toFixed(1)}px) scale(${s.toFixed(4)})`;
-  est.k=Math.max(w,h)*s/2/Math.tan(cam.fov*DEG/2);vista.fov=lim(2*Math.atan((W-ins.l)/2/est.k)/DEG,8,150);
+  est.half=Math.max(w,h)*s/2;est.k=est.half/Math.tan(cam.fov*DEG/2);vista.fov=lim(2*Math.atan((W-ins.l)/2/est.k)/DEG,8,150);
 }
 async function obreCam(){
   const v=$("cam");let f;
@@ -483,7 +484,7 @@ async function obreCam(){
 }
 function tancaCam(){
   cam.flux?.getTracks().forEach(t=>t.stop());cam.flux=null;if(!cam.on)return;
-  cam.on=false;$("cam").srcObject=null;$("cam").hidden=true;$("gl").hidden=false;vista.fov=cam.abans||60;tot();
+  cam.on=false;cam.gel=cam.guia=null;sensor.gela(false);$("cam").srcObject=null;$("cam").hidden=true;$("gl").hidden=false;vista.fov=cam.abans||60;tot();
 }
 // De nit: exposició llarga si la càmera ho permet (Android) i imatge aclarida
 function mesLlum(x){
@@ -491,13 +492,80 @@ function mesLlum(x){
   try{const t=cam.flux.getVideoTracks()[0],c=t.getCapabilities?.()||{};
     if(c.exposureMode?.includes("manual")&&c.exposureTime)t.applyConstraints({advanced:[x?{exposureMode:"manual",exposureTime:Math.min(c.exposureTime.max,1250),...(c.iso?{iso:Math.min(c.iso.max,3200)}:{})}:{exposureMode:"continuous"}]}).catch(()=>{});}catch{}
 }
-document.addEventListener("visibilitychange",()=>{if(!cam.on)return;if(document.hidden)cam.flux?.getTracks().forEach(t=>t.stop());else obreCam();});
+document.addEventListener("visibilitychange",()=>{if(!cam.on)return;if(document.hidden)cam.flux?.getTracks().forEach(t=>t.stop());else if(!cam.gel)obreCam();});
+// L’astre més fàcil de trobar ara mateix i on és
+function consell(){
+  const o=candidats()[0];if(!o)return null;const p=altaz(hor(rot(T),o.v));
+  return{o,txt:`${o.id==="Moon"?"la Lluna":o.nom}, ${rumb(p.az)}, ${p.alt<25?"baix":p.alt<50?"a mitja altura":"molt amunt"}`};
+}
 function panellCam(missatge){
-  $("panell").innerHTML=`<div class="cap"><span>${esc(lloc.nom)}, càmera i mapa</span><button id="surt">Surt</button></div><p>${esc(missatge||(sensor.quadrat?"Toca un punt del cel per saber què és. Si es desvia, torna a arrossegar el mapa.":"Arrossega el mapa fins que un cercle caigui sobre l’astre real; la Lluna és la més fàcil. Després, toca un punt per saber què és."))}</p>
-  <div class="fila"><button id="llum" aria-pressed="${cam.llum}">Més llum</button><button id="zero">Restableix</button><button id="senseCam">Sense càmera</button></div>`;
-  $("surt").onclick=()=>{tancaApunta();inici();};$("llum").onclick=()=>{mesLlum(!cam.llum);$("llum").setAttribute("aria-pressed",cam.llum);};
-  $("zero").onclick=()=>{sensor.quadre=sensor.incl=0;sensor.quadrat=false;cam.fov=64;desa("camfov",64);brut=true;panellCam();};
+  if(cam.gel)return panellGel(missatge);
+  const c=sensor.quadrat?null:consell();cam.guia=c?.o||null;
+  const txt=missatge||(sensor.quadrat?"Toca un punt del cel per saber què és. Si els cercles es desvien, congela la imatge i torna-ho a quadrar.":`Apunta a un astre que vegis, aguanta el mòbil quiet i congela la imatge.${c?` Ara el més fàcil és ${c.txt}.`:""}`);
+  $("panell").innerHTML=`<div class="cap"><span>${esc(lloc.nom)}, càmera i mapa</span><button id="surt">Surt</button></div><p>${esc(txt)}</p>
+  <div class="fila"><button class="pri" id="congela">Congela la imatge</button><button id="llum" aria-pressed="${cam.llum}">Més llum</button><button id="zero">Restableix</button><button id="senseCam">Sense càmera</button></div>`;
+  $("surt").onclick=()=>{tancaApunta();inici();};$("congela").onclick=congela;$("llum").onclick=()=>{mesLlum(!cam.llum);$("llum").setAttribute("aria-pressed",cam.llum);};
+  $("zero").onclick=()=>{sensor.quadre=sensor.incl=0;sensor.quadrat=false;cam.fov=FOVCAM;desa("camfov",FOVCAM);brut=true;panellCam();};
   $("senseCam").onclick=()=>{tancaCam();panellApunta();};$("panell").scrollTop=0;mides();brut=true;
+}
+// Imatge congelada: es toca un punt real i després l’astre que és. Els punts es desen en mitjos costats llargs
+// de la imatge des del centre, així no depenen de la mida de la pantalla ni del panell.
+function congela(){
+  const v=$("cam"),w=v.videoWidth,h=v.videoHeight;if(!w||!sensor.cru)return;
+  v.pause();sensor.gela(true);const s=Math.min(1,1500/Math.max(w,h)),c=document.createElement("canvas");c.width=Math.round(w*s);c.height=Math.round(h*s);
+  let img=null;try{const x=c.getContext("2d",{willReadFrequently:true});if(cam.llum)x.filter="brightness(2.4) contrast(1.15)";x.drawImage(v,0,0,c.width,c.height);img=x.getImageData(0,0,c.width,c.height);}catch{}
+  cam.gel={t:T,img,M:rot(T),punt:null,parells:[]};cam.guia=null;panellGel();
+}
+function descongela(){
+  if(!cam.gel)return;cam.gel=null;sensor.gela(false);brut=true;
+  if(cam.flux?.getVideoTracks()[0]?.readyState==="live")$("cam").play().catch(()=>{});else if(cam.on)obreCam();
+}
+const nomAstre=o=>o.nom||nomEst(o);
+// Astres que la càmera pot haver captat, els més probables per al punt tocat primer
+function probables(){
+  const g=cam.gel,x=est.cx+g.punt.u*est.half,y=est.cy-g.punt.v*est.half,r=[];
+  for(const o of [...COS.filter(c=>c.id==="Moon"||PLANETA[c.id]&&c.m<3),...EST.filter(e=>e.m<2.2&&e.nom)]){
+    const h=hor(g.M,o.v),p=h[2]>.03&&pro(h);if(!p||g.parells.some(q=>q.o===o))continue;
+    r.push({o,d:Math.hypot(p[0]-x,p[1]-y)/est.k/DEG+Math.max(-2,o.id==="Moon"?-2:o.m)*(g.parells.length?1:4)});}
+  return r.filter(q=>q.d<40).sort((a,b)=>a.d-b.d).slice(0,4).map(q=>q.o);
+}
+function panellGel(missatge){
+  const g=cam.gel,n=g.parells.length,c=g.punt?probables():[];
+  const txt=missatge||(g.punt?`${g.punt.clar?"Punt marcat.":"No hi veig cap punt clar; he marcat el lloc que has tocat."} Quin astre és? Tria’l o toca el seu cercle.`
+    :n===0?"Toca un punt blanc de la imatge. Ja pots abaixar el mòbil."
+    :n===1?`Quadrat amb ${nomAstre(g.parells[0].o)}. Toca un altre punt blanc per comprovar-ho i ajustar la mida.`
+    :`Quadrat amb ${g.parells.map(p=>nomAstre(p.o)).join(" i ")}.${g.error>1.2?` Hi queda un marge d’uns ${num(g.error,0)}°.`:""}`);
+  $("panell").innerHTML=`<div class="cap"><span>Imatge congelada</span><button id="surt">Surt</button></div><p>${esc(txt)}</p>
+  ${c.length?`<div class="tria">${c.map((o,i)=>`<button data-i="${i}">${esc(nomAstre(o))}</button>`).join("")}</div>`:""}
+  <div class="fila">${g.punt?'<button id="altre">Marca un altre punt</button>':n?'<button class="pri" id="fet">Fet</button><button id="desfes">Desfés</button>':'<button id="fet">Torna a la càmera</button>'}</div>`;
+  $("surt").onclick=()=>{tancaApunta();inici();};$("panell").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>aparella(c[+b.dataset.i]));
+  if($("altre"))$("altre").onclick=()=>{g.punt=null;panellGel();};
+  if($("fet"))$("fet").onclick=()=>{descongela();panellCam();};
+  if($("desfes"))$("desfes").onclick=()=>{const p=g.parells.pop();Object.assign(sensor,p.abans.s);cam.fov=p.abans.fov;desa("camfov",cam.fov);g.error=0;panellGel();};
+  $("panell").scrollTop=0;mides();brut=true;
+}
+function tocaGel(x,y,R){
+  const g=cam.gel;
+  if(!g.punt){
+    let u=(x-est.cx)/est.half,v=(est.cy-y)/est.half,clar=false;const i=g.img;
+    if(i){const k=Math.max(i.width,i.height)/2,p=puntBrillant(i.data,i.width,i.height,i.width/2+u*k,i.height/2-v*k,R*1.3/est.half*k,.025*k);if(p){u=(p.x-i.width/2)/k;v=(i.height/2-p.y)/k;clar=true;}}
+    g.punt={u,v,clar};return panellGel();
+  }
+  let m=null;for(const o of [...COS.filter(c=>c.id!=="Sun"),...EST.filter(e=>e.m<=3.3)]){const h=hor(g.M,o.v),p=visible(h)&&pro(h);if(!p)continue;const d=Math.hypot(p[0]-x,p[1]-y)+(o.id==="Moon"?0:o.m*3);if(d<R*1.6&&(!m||d<m.d))m={d,o};}
+  if(m)aparella(m.o);else panellGel("Aquí no hi ha cap cercle. Toca el cercle de l’astre, o tria’l a la llista.");
+}
+function aparella(o){
+  const g=cam.gel,nou={o,h:hor(g.M,o.v),u:g.punt.u,v:g.punt.v,abans:{s:{quadre:sensor.quadre,incl:sensor.incl,quadrat:sensor.quadrat,estat:sensor.estat},fov:cam.fov}};
+  const s=resolParells(sensor.gelat.cru,sensor.gelat.nord,[...g.parells,nou],{quadre:sensor.quadre,incl:sensor.incl,fov:cam.fov});
+  g.punt=null;
+  // Els sensors d’inclinació s’equivoquen poc: si cal alçar molt el mapa, o la mida surt absurda, no és aquell astre
+  if(Math.abs(s.incl)>10||s.error>3||s.fov<33||s.fov>108)return panellGel(g.parells.length?`${nomAstre(o)} no encaixa amb ${nomAstre(g.parells[0].o)}. Una de les dues deu ser una altra: torna a marcar el punt o desfés l’anterior.`:`Aquest punt no pot ser ${nomAstre(o)}: hauria d’estar a una altra altura. Torna’l a marcar i tria un altre astre.`);
+  g.parells.push(nou);g.error=s.error;sensor.quadre=s.quadre;sensor.incl=s.incl;sensor.quadrat=true;sensor.estat="ok";
+  if(g.parells.length>1){cam.fov=s.fov;desa("camfov",s.fov);}panellGel();
+}
+function marques(){
+  const g=cam.gel,m=(p,col)=>{const x=est.cx+p.u*est.half,y=est.cy-p.v*est.half;G.beginPath();for(const [a,b] of [[1,1],[1,-1],[-1,1],[-1,-1]]){G.moveTo(x+a*8,y+b*8);G.lineTo(x+a*17,y+b*17);}G.lineWidth=2.4;G.strokeStyle=col;G.stroke();};
+  g.parells.forEach(p=>m(p,"#8fe3b0"));if(g.punt)m(g.punt,"#ff8169");
 }
 function panellApunta(missatge){
   if(cam.on){mode="apunta";quadrant=null;return panellCam(missatge);}
@@ -580,6 +648,7 @@ D.onpointerup=D.onpointercancel=e=>{if(!dits.delete(e.pointerId))return;sep=0;if
 D.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(lim(e.deltaY,-120,120)*.0016),e.clientX,e.clientY);},{passive:false});
 function toca(x,y,R){
   if(quadrant)return; // un toc accidental no ha d’interrompre el calibratge
+  if(cam.gel)return tocaGel(x,y,R);
   let m=null;const prova=(o,h,pes)=>{const p=visible(h)&&pro(h);if(!p)return;const d=Math.hypot(p[0]-x,p[1]-y)-pes;if(d<R&&(!m||d<m.d))m={d,o};};
   for(const c of COS)prova(c,c.h,R>20?26:14);if(capa.profund&&est.lim>2.5)for(const d of DSO)if(d.m<est.lim+(vista.fov<45?3:.6))prova(d,hor(est.M,d.v),5);
   for(const e of EST){if(e.m>est.lim)break;prova(e,hor(est.M,e.v),(5-e.m)*(R>20?5:1.8));}
