@@ -147,7 +147,14 @@ function puntsBrillants(d,w,h,r,max=30){
 // Quin astre és el punt tocat? Prova cada candidat i valora quant s’hauria de moure el mapa, la brillantor
 // i si els altres punts de la imatge cauen on hi hauria d’haver altres astres.
 // cand: {o, h, m}; punt i punts: {u, v, n} en mitjos costats llargs. Torna [{o, p, dAz, suport:[o…]}] amb p de 0 a 1.
-function proposa({cru,nord,cand,punt,punts,parells,ini,quadrat}){
+// ini.fovs: angles de càmera per provar si encara no s’ha mesurat; el primer és el més probable.
+function proposa(x){
+  const m=new Map();(x.ini.fovs||[x.ini.fov]).forEach((fov,i)=>{for(const c of valora({...x,ini:{...x.ini,fov}})){c.nota-=i?.7:0;if(!m.has(c.o)||c.nota>m.get(c.o).nota)m.set(c.o,c);}});
+  // També pot no ser cap d’aquests: un avió, un satèl·lit, un llum o una estrella més feble
+  const r=[...m.values()],z=Math.exp(-3)+r.reduce((t,c)=>t+Math.exp(c.nota),0);
+  return r.map(c=>({...c,p:Math.exp(c.nota)/z})).sort((a,b)=>b.p-a.p);
+}
+function valora({cru,nord,cand,punt,punts,parells,ini,quadrat}){
   const k=Math.PI/180,r=[],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const lluny=(a,b)=>Math.hypot(a.u-b.u,a.v-b.v),altres=punts.filter(p=>lluny(p,punt)>.03&&!parells.some(q=>lluny(p,q)<.03)),dens=altres.length/2.2;
   for(const c of cand){
@@ -164,8 +171,6 @@ function proposa({cru,nord,cand,punt,punts,parells,ini,quadrat}){
       if(!m)continue;const guany=Math.log(.5*Math.exp(-2*(m.q/tol)**2)/(dens*Math.PI*tol*tol+.04));
       if(guany>.3){fets.add(m.p);suport.push({o:e.o,guany});}}
     suport.sort((a,b)=>b.guany-a.guany);nota+=suport.slice(0,3).reduce((t,x)=>t+Math.min(2.5,x.guany),0);
-    r.push({o:c.o,nota,dAz,suport:suport.slice(0,3).map(x=>x.o)});}
-  // També pot no ser cap d’aquests: un avió, un satèl·lit, un llum o una estrella més feble
-  const z=Math.exp(-3)+r.reduce((t,x)=>t+Math.exp(x.nota),0);
-  return r.map(x=>({...x,p:Math.exp(x.nota)/z})).sort((a,b)=>b.p-a.p);
+    r.push({o:c.o,nota,dAz,fov:s.fov,suport:suport.slice(0,3).map(x=>x.o)});}
+  return r;
 }
