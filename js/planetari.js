@@ -227,7 +227,14 @@ function mides(salta){
   ins={l:est?0:r.right,b:est?H-r.top:82,t:60};mides.x=ins.l+(W-ins.l)/2;mides.y=ins.t+(H-ins.b-ins.t)/2;
   if(salta||quiet.matches){cx=mides.x;cy=mides.y;}brut=true;
 }
+// Amplada del mapa abans que l’app s’acostés sola a un astre, per tornar-hi en acabar. Si l’usuari pessiga, mana ell
+let fovAbans=null;
+function tornaFov(){
+  const f=fovAbans;fovAbans=null;if(f==null||cam.on)return;
+  if(anim){T=anim.b.T;anim=null;}if(Math.abs(f-vista.fov)>1)vola(vista.az,vista.alt,f,T,900);fovAbans=null;
+}
 function vola(az,alt,fov,t=T,dur=2600){
+  fovAbans??=anim?anim.b.fov:vista.fov;
   alt=lim(alt,-10,89);if(sensor.on){az=vista.az;alt=vista.alt;}
   if(quiet.matches){Object.assign(vista,{az,alt,fov});T=t;brut=true;ui();return;}
   anim={i:performance.now(),dur,a:{...vista,T},b:{az:vista.az+mod(az-vista.az+180,360)-180,alt,fov,T:t}};
@@ -285,7 +292,7 @@ function quanEsVeu(a){const ini=a.de-nit.posta<75*MIN,fi=nit.sortida-a.fins<75*M
 const llista=x=>x.length<2?x.join(""):x.slice(0,-1).join(", ")+(/^i/i.test(x.at(-1))?" i ":" i ")+x.at(-1);
 function inici(){
   if(nit.esp){nit=calculaNit(T);liniaNit();}
-  mode="inici";visita=null;sel=null;quadrant=null;parla.para();
+  mode="inici";visita=null;sel=null;quadrant=null;parla.para();tornaFov();
   if(sensor.on)return panellApunta();
   const mateixa=Date.now()<nit.b&&Date.now()>nit.posta-20*HORA,pl=nit.astres.filter(a=>a.o.id!=="Moon"),llu=nit.astres.find(a=>a.o.id==="Moon"),pj=pluja();
   const d1=dataLl(nit.posta),frase=[];
@@ -463,7 +470,7 @@ async function obreApunta(){
   tancaPops();
   if(!await sensor.engega()){avisDit="";$("avis").hidden=false;$("avis").innerHTML="No hi ha permís per fer servir els sensors de moviment. Activa’ls als permisos del navegador per a aquesta web i recarrega la pàgina. <button>D’acord</button>";$("avis").querySelector("button").onclick=()=>$("avis").hidden=true;return;}
   $("bApunta").setAttribute("aria-pressed","true");desperta();
-  atura();anim=null;viu=true;vista.fov=60;sel=visita=null;avisDit="";$("avis").hidden=true;posaT(Date.now());
+  atura();anim=null;viu=true;fovAbans??=vista.fov;vista.fov=60;sel=visita=null;avisDit="";$("avis").hidden=true;posaT(Date.now());
 }
 function tancaApunta(){
   if(!sensor.on)return;tancaCam();sensor.para();quadrant=null;$("bApunta").setAttribute("aria-pressed","false");$("avis").hidden=true;avisDit="";
@@ -785,12 +792,14 @@ function cerca(){
 $("q").oninput=cerca;$("q").onkeydown=e=>{if(e.key==="Enter")$("res").querySelector("button")?.click();};
 
 // Arrossegar, pessigar, roda i toc
+if(self.visualViewport){const v=()=>document.documentElement.classList.toggle("ampliada",visualViewport.scale>1.02);visualViewport.addEventListener("resize",v);v();}
 const D=$("dib"),dits=new Map();let mogut=0,sep=0;
-const zoom=(f,x,y)=>{if(cam.on){cam.fov=lim(cam.fov*f,30,110);desa("camfov",cam.fov);brut=true;return;}if(sensor.on)x=null;if(anim){T=anim.b.T;anim=null;}const v=lim(vista.fov*f,8,150);camera();const a=x!=null&&altaz(despro(x,y));vista.fov=v;if(a){camera();const b=altaz(despro(x,y));if(vista.alt<75){vista.az=mod(vista.az+mod(a.az-b.az+180,360)-180,360);vista.alt=lim(vista.alt+a.alt-b.alt,-12,89);}}brut=true;};
+const zoom=(f,x,y)=>{if(cam.gel&&cam.net)return;fovAbans=null;if(cam.on){cam.fov=lim(cam.fov*f,30,110);desa("camfov",cam.fov);brut=true;return;}if(sensor.on)x=null;if(anim){T=anim.b.T;anim=null;}const v=lim(vista.fov*f,8,150);camera();const a=x!=null&&altaz(despro(x,y));vista.fov=v;if(a){camera();const b=altaz(despro(x,y));if(vista.alt<75){vista.az=mod(vista.az+mod(a.az-b.az+180,360)-180,360);vista.alt=lim(vista.alt+a.alt-b.alt,-12,89);}}brut=true;};
 D.onpointerdown=e=>{tancaPops();D.setPointerCapture(e.pointerId);dits.set(e.pointerId,[e.clientX,e.clientY]);mogut=dits.size>1?99:0;sep=0;};
 D.onpointermove=e=>{const a=dits.get(e.pointerId);if(!a)return;const b=[e.clientX,e.clientY];
   if(dits.size===2){dits.set(e.pointerId,b);const [p,q]=[...dits.values()],s=Math.hypot(p[0]-q[0],p[1]-q[1]);if(sep)zoom(sep/s,(p[0]+q[0])/2,(p[1]+q[1])/2);sep=s;return;}
-  mogut+=Math.hypot(b[0]-a[0],b[1]-a[1]);if(cam.on&&mogut>=12&&!quadrant){dits.set(e.pointerId,b);const g=1/(est.k*DEG);sensor.arrossega((b[0]-a[0])*g,(b[1]-a[1])*g);brut=true;return;}
+  mogut+=Math.hypot(b[0]-a[0],b[1]-a[1]);if(cam.gel&&cam.net)return; // foto sense mapa: no hi ha res per moure
+  if(cam.on&&mogut>=12&&!quadrant){dits.set(e.pointerId,b);const g=1/(est.k*DEG);sensor.arrossega((b[0]-a[0])*g,(b[1]-a[1])*g);brut=true;return;}
   if(mogut<5||sensor.on)return;if(anim){T=anim.b.T;anim=null;}
   if(visita?.ev)visita.lliure=true;
   dits.set(e.pointerId,b);const g=1/(est.k*DEG);vista.az=mod(vista.az-(b[0]-a[0])*g/Math.max(.18,Math.cos(vista.alt*DEG)),360);vista.alt=lim(vista.alt+(b[1]-a[1])*g,-12,89);brut=true;};
