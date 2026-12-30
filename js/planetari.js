@@ -684,22 +684,38 @@ function aparella(o,fov=cam.fov){
 // Noms dels astres reconeguts, abans que els del mapa perquè tinguin lloc: els dotze més brillants amb nom propi i el que
 // s’hagi tocat. La resta només porten una marca petita. Torna el conjunt d’astres amb nom
 const magn=o=>o.id==="Moon"?-20:o.m;
+const posFoto=p=>[est.cx+p.u*est.half,est.cy-p.v*est.half],xoquen=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
 function nomsFoto(){
-  const g=cam.gel,r=new Set(),l=(g.dubte?g.dubte.par:[...g.parells,...g.mes]).slice().sort((a,b)=>magn(a.o)-magn(b.o)),pri=g.pri=new Set(l.filter(p=>p.o.nom).slice(0,12));g.noms=[];
-  for(const i of ["bLloc","bCerca","bCapes","bApunta"]){const b=$(i).getBoundingClientRect();if(b.width)etiq.push([b.left-3,b.top-3,b.right+3,b.bottom+3]);} // que no quedin sota els botons
-  for(const p of l)if(pri.size<6||p.o===g.toc||p.o===sel)pri.add(p);
+  const g=cam.gel,r=new Set(),triat=p=>p.o===g.toc||p.o===sel;
+  // Ni els noms ni les seves estrelles no han de quedar a sota dels botons ni del panell
+  const tapa=[...["bLloc","bCerca","bCapes","bApunta","panell"].map($),document.querySelector("footer")].map(e=>e.getBoundingClientRect()).filter(b=>b.width).map(b=>[b.left-3,b.top-3,b.right+3,b.bottom+3]);etiq.push(...tapa);
+  const surt=p=>{const [x,y]=posFoto(p);return x>0&&y>0&&x<W&&!tapa.some(b=>xoquen(b,[x,y,x,y]));};
+  const l=(g.dubte?g.dubte.par:[...g.parells,...g.mes]).filter(p=>triat(p)||surt(p)).sort((a,b)=>triat(b)-triat(a)||magn(a.o)-magn(b.o)),pri=g.pri=new Set(l.filter(p=>p.o.nom).slice(0,12));g.noms=[];
+  for(const p of l)if(pri.size<6||triat(p))pri.add(p);
+  // On les estrelles estan juntes, com al cinturó d’Orió, les menys brillants porten un cercle en comptes de la creu gran
+  const grans=g.grans=new Set(),lluny=(p,q)=>{const a=posFoto(p),b=posFoto(q);return Math.hypot(a[0]-b[0],a[1]-b[1])>33;};
+  for(const p of pri)if([...grans].every(q=>lluny(p,q)))grans.add(p);
+  const volta=(p,m)=>{const [x,y]=posFoto(p);return[x-m,y-m,x+m,y+m];},petits=l.filter(p=>!pri.has(p)).map(p=>volta(p,8));
+  for(const p of pri)etiq.push(volta(p,grans.has(p)?16:9));
+  G.font='700 17px "Alegreya Sans",sans-serif';
   for(const p of pri){
-    const x=est.cx+p.u*est.half,y=est.cy-p.v*est.half,s=nomAstre(p.o)+(g.dubte?"?":""),o={mida:17,pes:700,col:p.o===sel&&mode==="info"?"#ff8169":g.dubte?"#ffd9a0":"#b9f2cf"};
-    G.font='700 17px "Alegreya Sans",sans-serif';const w=G.measureText(s).width;
-    if(x+20+w<W-6&&text(s,x+20,y,o)||x-20-w>ins.l+6&&text(s,x-20-w,y,o)||[27,-27,40,-40].some(q=>text(s,lim(x,ins.l+w/2+6,W-w/2-6),y+q,{...o,al:"center"}))){r.add(p.o);g.noms.push({o:p.o,c:etiq.at(-1)});}}
+    // Prova tots els llocs del voltant, primer enganxat i després amb una ratlleta fins a l’estrella
+    const [x,y]=posFoto(p),s=nomAstre(p.o)+(g.dubte?"?":""),w=G.measureText(s).width,m=grans.has(p)?16:9;let b=null;
+    for(const k of [0,14,28,42])for(const [i,[X,Y]] of [[x+m+4+k,y],[x-m-4-k-w,y],[x-w/2,y+m+11+k],[x-w/2,y-m-11-k],[x-4+k*.6,y+m+11+k*.6],[x+4-w-k*.6,y+m+11+k*.6],[x-4+k*.6,y-m-11-k*.6],[x+4-w-k*.6,y-m-11-k*.6]].entries()){
+      const c=[X-3,Y-10,X+w+3,Y+10];if(c[0]<ins.l+3||c[2]>W-3||c[1]<3||etiq.some(e=>xoquen(e,c)))continue;
+      const n=k*1.2+i+petits.filter(e=>xoquen(e,c)).length*14;if(!b||n<b.n)b={n,X,Y,k,c};}
+    if(!b){if(!triat(p)){pri.delete(p);grans.delete(p);continue;}b={X:lim(x+m+4,ins.l+6,W-w-6),Y:y,k:0};}
+    const col=p.o===sel&&mode==="info"?"#ff8169":g.dubte?"#ffd9a0":"#b9f2cf";
+    if(b.k){const X=lim(x,b.X,b.X+w),Y=lim(y,b.Y-8,b.Y+8),d=Math.hypot(X-x,Y-y)||1;G.beginPath();G.moveTo(x+(X-x)*(m-2)/d,y+(Y-y)*(m-2)/d);G.lineTo(X,Y);G.lineWidth=1.2;G.strokeStyle=col;G.stroke();}
+    text(s,b.X,b.Y,{mida:17,pes:700,col,sempre:true});r.add(p.o);g.noms.push({o:p.o,c:etiq.at(-1)});}
   return r;
 }
 function marques(){
-  const g=cam.gel,pos=p=>[est.cx+p.u*est.half,est.cy-p.v*est.half],m=(p,col,a=7,b=15)=>{const [x,y]=pos(p);G.beginPath();for(const [i,j] of [[1,1],[1,-1],[-1,1],[-1,-1]]){G.moveTo(x+i*a,y+j*a);G.lineTo(x+i*b,y+j*b);}G.lineWidth=2.2;G.strokeStyle=col;G.stroke();};
+  const g=cam.gel,pos=posFoto,m=(p,col,a=7,b=15)=>{const [x,y]=pos(p);G.beginPath();for(const [i,j] of [[1,1],[1,-1],[-1,1],[-1,-1]]){G.moveTo(x+i*a,y+j*a);G.lineTo(x+i*b,y+j*b);}G.lineWidth=2.2;G.strokeStyle=col;G.stroke();};
   // Sense noms encara: un cercle suau als punts de llum que s’hi veuen
   if(!g.parells.length&&!g.dubte){G.lineWidth=1.3;G.strokeStyle="rgba(255,255,255,.55)";for(const p of g.an.punts.filter(p=>p.cel).slice(0,12)){G.beginPath();G.arc(...pos(p),13,0,7);G.stroke();}}
   G.lineWidth=1.3;G.strokeStyle="rgba(143,227,176,.6)";if(!g.dubte)for(const p of [...g.parells,...g.mes])if(!g.pri.has(p)){G.beginPath();G.arc(...pos(p),7,0,7);G.stroke();}
-  g.pri.forEach(p=>m(p,p.o===sel&&mode==="info"?"#ff8169":g.dubte?"#ffd9a0":"#8fe3b0"));if(g.punt)m(g.punt,"#ff8169",8,17);
+  g.pri.forEach(p=>{const c=p.o===sel&&mode==="info"?"#ff8169":g.dubte?"#ffd9a0":"#8fe3b0";if(g.grans.has(p))return m(p,c);G.beginPath();G.arc(...pos(p),8,0,7);G.lineWidth=2.2;G.strokeStyle=c;G.stroke();});if(g.punt)m(g.punt,"#ff8169",8,17);
 }
 function panellApunta(missatge){
   if(cam.on){mode="apunta";quadrant=null;return panellCam(missatge);}
