@@ -53,7 +53,7 @@ class Sensor{
     this.cru=b;
   }
   // Amb la imatge congelada, el mapa es queda amb l’orientació d’aquell instant
-  gela(x){if(x&&this.cru)this.gelat={cru:this.cru,nord:this.nord||0};else{if(this.gelat&&this.quadrat)this.nord=this.gelat.nord;this.gelat=null;}this.hist=[];}
+  gela(x,ref){if(x&&this.cru)this.gelat=ref||{cru:this.cru,nord:this.nord||0};else{if(this.gelat&&this.quadrat)this.nord=this.gelat.nord;this.gelat=null;}this.hist=[];}
   // Suavitza el tremolor. Torna true si la vista ha canviat.
   pas(dt,ara){
     if(!this.cru)return false;
@@ -89,20 +89,6 @@ class Sensor{
   }
 }
 
-// Busca el punt lluminós petit més clar a prop de (x, y) en una imatge RGBA. Descarta vores i finestres:
-// un punt ha de ser més clar que tot el que l’envolta a distància r. Torna null si no n’hi ha cap.
-function puntBrillant(d,w,h,x,y,R,r){
-  const lum=(a,b)=>{a=Math.round(a);b=Math.round(b);if(a<1||b<1||a>=w-1||b>=h-1)return -1;let s=0;for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){const k=4*((b+j)*w+a+i);s+=d[k]*.3+d[k+1]*.59+d[k+2]*.11;}return s/9;};
-  let m=null;
-  for(let b=Math.max(1,Math.round(y-R));b<=y+R;b++)for(let a=Math.max(1,Math.round(x-R));a<=x+R;a++){
-    const q=Math.hypot(a-x,b-y);if(q>R)continue;const c=lum(a,b);let v=-1;
-    for(let i=0;i<12&&c-v>6;i++)v=Math.max(v,lum(a+r*Math.cos(i*Math.PI/6),b+r*Math.sin(i*Math.PI/6)));
-    const n=(c-v)*(1-.4*q/R);if(c-v>6&&(!m||n>m.n))m={n,x:a,y:b,c:c-v};}
-  if(m){ // centre de la taca, no només el píxel més clar
-    const t=lum(m.x,m.y)-m.c/2;let s=0,sx=0,sy=0;for(let b=Math.ceil(m.y-r);b<=m.y+r;b++)for(let a=Math.ceil(m.x-r);a<=m.x+r;a++)if(Math.hypot(a-m.x,b-m.y)<r&&lum(a,b)>t){s++;sx+=a;sy+=b;}
-    if(s){m.x=sx/s;m.y=sy/s;}}
-  return m;
-}
 // Troba el gir, la inclinació i, amb dos punts o més, l’angle de la càmera que fan coincidir els astres amb la imatge.
 // parells: {h: direcció de l’astre, u, v: punt de la imatge en mitjos costats llargs, dreta i amunt}
 function resolParells(cru,nord,parells,ini){
@@ -129,21 +115,6 @@ function resolParells(cru,nord,parells,ini){
   return{quadre:difAz(millor.p[0],0),incl:millor.p[1],fov:millor.p[2],error:Math.max(...e)};
 }
 
-// Tots els punts petits i aïllats d’una imatge RGBA, de més clar a menys. r: distància a la qual ja ha de ser fosc
-function puntsBrillants(d,w,h,r,max=30){
-  const g=new Float32Array(w*h),b=new Float32Array(w*h),q=Math.max(2,Math.round(r/3)),out=[];
-  for(let i=0,k=0;i<g.length;i++,k+=4)g[i]=d[k]*.3+d[k+1]*.59+d[k+2]*.11;
-  for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++)b[i]=(g[i-w-1]+g[i-w]+g[i-w+1]+g[i-1]+g[i]+g[i+1]+g[i+w-1]+g[i+w]+g[i+w+1])/9;
-  const an=[];for(let i=0;i<12;i++)an.push(Math.round(r*Math.sin(i*Math.PI/6))*w+Math.round(r*Math.cos(i*Math.PI/6)));
-  const m=Math.ceil(r)+1;
-  for(let y=m;y<h-m;y++)for(let x=m,i=y*w+m;x<w-m;x++,i++){
-    const c=b[i];if(c-b[i+an[0]]<7||c-b[i+an[6]]<7||c<b[i-1]||c<b[i+1]||c<b[i-w]||c<b[i+w])continue;
-    let a=255,z=0;for(const k of an){const v=b[i+k];if(v<a)a=v;if(v>z)z=v;}
-    if(c-z<7||z-a>(c-z)*.8+6)continue; // vores, finestres i façanes
-    let cim=true;for(let j=-q;cim&&j<=q;j++)for(let k=-q;k<=q;k++)if(b[i+j*w+k]>c){cim=false;break;}
-    if(cim&&!out.some(p=>Math.abs(p.x-x)<=q&&Math.abs(p.y-y)<=q))out.push({x,y,n:c-z});}
-  return out.sort((a,b)=>b.n-a.n).slice(0,max);
-}
 // Quin astre és el punt tocat? Prova cada candidat i valora quant s’hauria de moure el mapa, la brillantor
 // i si els altres punts de la imatge cauen on hi hauria d’haver altres astres.
 // cand: {o, h, m}; punt i punts: {u, v, n} en mitjos costats llargs. Torna [{o, p, dAz, suport:[o…]}] amb p de 0 a 1.
