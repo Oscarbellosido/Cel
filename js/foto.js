@@ -126,9 +126,9 @@ function analitza({w,h,rgb},zen=[0,1,0]){
   // Cel: la rajola i gairebé totes les del voltant són llises
   an.celA=(x,y)=>{const a=Math.min(nx-1,x/t|0),c=Math.min(ny-1,y/t|0);if(!llis[c*nx+a])return false;let s=0,m=0;for(let j=-1;j<2;j++)for(let i=-1;i<2;i++)if(a+i>=0&&a+i<nx&&c+j>=0&&c+j<ny){m++;s+=llis[(c+j)*nx+a+i];}return s>=m-2;};
   // Al voltant d’una taca grossa cal mirar més enllà del seu halo
-  an.voltaLlisa=(x,y)=>{const a=x/t|0,c=y/t|0;let s=0,m=0;for(let j=-5;j<6;j++)for(let i=-5;i<6;i++)if(Math.max(Math.abs(i),Math.abs(j))>2&&a+i>=0&&a+i<nx&&c+j>=0&&c+j<ny){m++;s+=llis[(c+j)*nx+a+i];}return m>0&&s>=.55*m;};
+  an.volta=(x,y)=>{const a=x/t|0,c=y/t|0;let s=0,m=0;for(let j=-5;j<6;j++)for(let i=-5;i<6;i++)if(Math.max(Math.abs(i),Math.abs(j))>2&&a+i>=0&&a+i<nx&&c+j>=0&&c+j<ny){m++;s+=llis[(c+j)*nx+a+i];}return m?s/m:0;};
   an.anells=[.0125,.025].map(r=>anell(w,r*k));
-  an.punts=busca(an);
+  an.punts=busca(an);for(const p of an.punts)p.volta=an.volta(w/2+p.u*k,h/2-p.v*k); // abans de treure’n els edificis
   // Mida d’un punt en aquesta foto: els més petits que s’hi veuen
   const ds=Float32Array.from(an.punts.filter(p=>!p.gran&&p.s>7),p=>p.d).sort();an.psf=Math.max(.004,Math.min(.0073,ds.length?ds[ds.length*.2|0]:.005));
   // Una façana fosca també és llisa, però té finestres, i a sota d’una finestra no hi pot haver cel. Una finestra és un
@@ -201,7 +201,7 @@ function busquesTaques(an){
       if(N<20){const z=Math.ceil(D*q*.8)+4,x0=Math.max(0,Math.round(X)-z),x1=Math.min(w-1,Math.round(X)+z),y0=Math.max(0,Math.round(Y)-z),y1=Math.min(h-1,Math.round(Y)+z);let mx=0,m=0;
         for(let y=y0;y<=y1;y++)for(let i=y*w+x0;i<=y*w+x1;i++)mx=Math.max(mx,b[i]);for(let y=y0;y<=y1;y++)for(let i=y*w+x0;i<=y*w+x1;i++)if(b[i]>(fo+mx)/2)m++;d=2*Math.sqrt(m/Math.PI)/k;}
       if(D>1.3*r||N<2||Math.min(A,B)<D*.55||N<.55*A*B||d<.0085){for(const j of fets)vist[j]=0;vist[i0]=1;continue;}
-      out.push({u:(X-w/2)/k,v:(h/2-Y)/k,n,s:99,f:N*q*q*lin(c),d,pic:c,cel:an.voltaLlisa(X,Y),gran:true});}}
+      out.push({u:(X-w/2)/k,v:(h/2-Y)/k,n,s:99,f:N*q*q*lin(c),d,pic:c,cel:an.volta(X,Y)>=.55,gran:true});}}
   return out;
 }
 // El punt més clar a prop d’on s’ha tocat; amb menys exigència que a la cerca general
@@ -334,7 +334,12 @@ const zero=par=>{const l=par.filter(q=>!q.c.lluna&&q.p.f).map(q=>-2.5*Math.log10
 function mesAstres(an,r,cand){
   const {w,h,k,b}=an,mx=w/2/k,my=h/2/k,R=.0065*k,M=an.anells[1].r,out=[],zp=zero(r.par);
   if(zp==null)return out;const ocup=r.par.map(q=>[q.u,q.v]);
-  for(const c of cand.filter(c=>!c.lluna&&!r.par.some(q=>q.o===c.o)).map(c=>({...c,me:abaix(c)})).sort((a,b)=>a.me-b.me)){
+  // Els més brillants es veuen tant que n’hi ha prou que siguin al seu lloc, encara que tinguin teulades o una grua a tocar
+  for(const c of cand.map(c=>({...c,me:c.lluna?-11:abaix(c)})).filter(c=>c.me<1.5&&!r.par.some(q=>q.o===c.o)).sort((a,b)=>a.me-b.me)){
+    const q=veu(r.m,c.h);if(!q)continue;const d=p=>Math.hypot(p.u-q[0],p.v-q[1]),bo=p=>c.lluna?p.gran&&p.pic>120&&d(p)<.025:p.s>25&&p.d<.0135&&d(p)<.01;
+    const p=an.punts.filter(p=>bo(p)&&!ocup.some(o=>Math.hypot(o[0]-p.u,o[1]-p.v)<.004)&&p.volta>=.5).sort((a,b)=>d(a)-d(b))[0];
+    if(p){ocup.push([p.u,p.v]);out.push({o:c.o,c,h:c.h,u:p.u,v:p.v,p});}}
+  for(const c of cand.filter(c=>!c.lluna&&![...r.par,...out].some(q=>q.o===c.o)).map(c=>({...c,me:abaix(c)})).sort((a,b)=>a.me-b.me)){
     if(c.me>5.5)break;const q=veu(r.m,c.h);if(!q||Math.abs(q[0])>mx-.03||Math.abs(q[1])>my-.03||!an.cel(q[0],q[1])||ocup.some(o=>Math.hypot(o[0]-q[0],o[1]-q[1])<.012))continue;
     const x0=w/2+q[0]*k,y0=h/2-q[1]*k;let t=null;
     for(let y=Math.max(M,Math.ceil(y0-R));y<=Math.min(h-M-1,y0+R);y++)for(let x=Math.max(M,Math.ceil(x0-R));x<=Math.min(w-M-1,x0+R);x++){
