@@ -24,7 +24,7 @@ function baseSensor(al,be,ga,gir=0){
 // Llegeix els sensors. avisa(estat): "ok" | "pla" (cal posar-lo pla) | "relatiu" (sense brúixola) | "cap"
 class Sensor{
   constructor(){this.on=false;this.reinicia();}
-  reinicia(){this.cru=null;this.cur=null;this.nord=null;this.quadre=0;this.incl=0;this.gelat=null;this.quadrat=false;this.estat="espera";this.hist=[];}
+  reinicia(){this.cru=null;this.cur=null;this.nord=null;this.quadre=0;this.incl=0;this.gelat=null;this.quadrat=false;this.estat="espera";this.hist=[];this.lec=[];}
   // S’ha de cridar des d’un clic: l’iPhone demana permís
   async engega(){
     const D=window.DeviceOrientationEvent;
@@ -50,7 +50,13 @@ class Sensor{
         const n=difAz(e.webkitCompassHeading,azDe(b.dalt));this.nord=this.nord==null?n:this.nord+difAz(n,this.nord)*.15;}
       this.estat=this.nord==null&&!this.quadrat?"pla":"ok";
     }else{this.nord=0;this.estat=this.tipus==="deviceorientationabsolute"||e.absolute||this.quadrat?"ok":"relatiu";}
-    this.cru=b;
+    this.cru=b;const ara=performance.now();this.lec.push([ara,b]);while(ara-this.lec[0][0]>400)this.lec.shift();
+  }
+  // Graus per segon a què es mou el mòbil, comptant l’últim quart de segon
+  velocitat(ara){
+    const h=this.lec.filter(l=>ara-l[0]<260);if(h.length<2)return 0;
+    const [t0,a]=h[0],[t1,b]=h.at(-1),g=(p,q)=>Math.acos(Math.min(1,p[0]*q[0]+p[1]*q[1]+p[2]*q[2]))*180/Math.PI;
+    return t1-t0<60?0:Math.max(g(a.F,b.F),g(a.U,b.U))*1000/(t1-t0);
   }
   // Amb la imatge congelada, el mapa es queda amb l’orientació d’aquell instant
   gela(x,ref){if(x&&this.cru)this.gelat=ref||{cru:this.cru,nord:this.nord||0};else{if(this.gelat&&this.quadrat)this.nord=this.gelat.nord;this.gelat=null;}this.hist=[];}

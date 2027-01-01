@@ -71,13 +71,14 @@ function girEntre(a,b){
   return[(P(b.F,a.U)-P(b.U,a.F))/2,(P(Rb,a.F)-P(b.F,Ra))/2,(P(b.U,Ra)-P(Rb,a.U))/2];
 }
 class Suma{
-  // f: distància focal en píxels de la imatge de treball
-  constructor(w,h,f){Object.assign(this,{w,h,f,n:0,vistos:0,rgb:new Float32Array(w*h*3),pes:new Uint8Array(w*h),o:[0,0,0],costos:[],petits:[]});}
+  // f: distància focal en píxels de la imatge de treball. Amb clar, només en guarda la claror: és més ràpid, i per buscar
+  // astres no cal el color
+  constructor(w,h,f,clar=false){Object.assign(this,{w,h,f,clar,n:0,vistos:0,sum:new Float32Array(w*h*(clar?1:3)),pes:new Uint8Array(w*h),o:[0,0,0],costos:[],petits:[],F:[0,0,0],U:[0,0,0]});}
   // Afegeix un fotograma RGBA, amb la lectura dels sensors d’aquell moment si n’hi ha.
   // El primer fa de referència; els que no hi encaixen es descarten
   afegeix(d,cru){
     const {w,h,f}=this,g=gris(d,w,h),p=redueix(g);let mitj=0;for(const x of p.I)mitj+=x;mitj/=p.I.length;this.vistos++;
-    if(!this.n){this.mitj=mitj;this.cru=cru;this.petit=trets(p,f/4,25);this.gran=trets(g,f,16);this.forts=this.petit.slice().sort((a,b)=>b.g-a.g).slice(0,160);this.acumula(d,this.o,1);return true;}
+    if(!this.n){this.mitj=mitj;this.cru=cru;this.petit=trets(p,f/4,25);this.gran=trets(g,f,16);this.forts=this.petit.slice().sort((a,b)=>b.g-a.g).slice(0,160);this.acumula(d,g.I,this.o,1);this.apunta(cru,this.o);return true;}
     const k=Math.max(.5,Math.min(2,(this.mitj+1)/(mitj+1))),ini=[this.o,[0,0,0]];if(cru&&this.cru)ini.push(girEntre(this.cru,cru));
     // Primer, des d’on era i des d’on diuen els sensors. La cerca ampla només si això no va bé i si millora molt:
     // les fileres de finestres s’assemblen entre elles i enganyen
@@ -88,28 +89,40 @@ class Suma{
     const r=afina(this.gran,g,f,m.o,k,5),ref=this.costos.length?mediana(Float32Array.from(this.costos)):0;
     // Sense prou detalls per comparar (només cel), val el que diuen els sensors
     const o=r.cost<1e8?r.o:ini.at(-1);if(Math.hypot(...o)*f>.25*w||r.cost<1e8&&ref&&r.cost>1.6*ref+1)return false;
-    if(r.cost<1e8)this.costos.push(r.cost);if(m.cost<1e8)this.petits.push(m.cost);this.o=o;this.acumula(d,o,k);return true;
+    if(r.cost<1e8)this.costos.push(r.cost);if(m.cost<1e8)this.petits.push(m.cost);this.o=o;this.acumula(d,g.I,o,k);this.apunta(cru,o);return true;
   }
-  acumula(d,o,k){
-    const {w,h,f,rgb,pes}=this,m=matriu(o);this.n++;
-    if(!o[0]&&!o[1]&&!o[2]){for(let i=0,j=0,q=0;i<pes.length;i++,q+=4){rgb[j++]+=d[q]*k;rgb[j++]+=d[q+1]*k;rgb[j++]+=d[q+2]*k;pes[i]++;}return;}
+  acumula(d,g,o,k){
+    const {w,h,f,sum,clar,pes}=this,m=matriu(o);this.n++;
+    if(!o[0]&&!o[1]&&!o[2]){for(let i=0,j=0,q=0;i<pes.length;i++,q+=4){if(clar)sum[i]+=g[i]*k;else{sum[j++]+=d[q]*k;sum[j++]+=d[q+1]*k;sum[j++]+=d[q+2]*k;}pes[i]++;}return;}
     for(let y=0,n=0,c=0;y<h;y++){const Y=(h/2-y)/f;let A=m[0]*(-w/2/f)+m[1]*Y+m[2],B=m[3]*(-w/2/f)+m[4]*Y+m[5],Z=m[6]*(-w/2/f)+m[7]*Y+m[8];
       for(let x=0;x<w;x++,n++,c+=3,A+=m[0]/f,B+=m[3]/f,Z+=m[6]/f){
         const a=w/2+f*A/Z,b=h/2-f*B/Z;if(!(a>=0&&b>=0&&a<w-1&&b<h-1))continue;
-        const i=a|0,j=b|0,s=a-i,t=(b-j)*k,q=k-t,p0=(1-s)*q,p1=s*q,p2=(1-s)*t,p3=s*t,e=4*(j*w+i),g=e+4*w;
-        rgb[c]+=d[e]*p0+d[e+4]*p1+d[g]*p2+d[g+4]*p3;rgb[c+1]+=d[e+1]*p0+d[e+5]*p1+d[g+1]*p2+d[g+5]*p3;rgb[c+2]+=d[e+2]*p0+d[e+6]*p1+d[g+2]*p2+d[g+6]*p3;pes[n]++;}}
+        const i=a|0,j=b|0,s=a-i,t=(b-j)*k,q=k-t,p0=(1-s)*q,p1=s*q,p2=(1-s)*t,p3=s*t,l=j*w+i;pes[n]++;
+        if(clar){sum[n]+=g[l]*p0+g[l+1]*p1+g[l+w]*p2+g[l+w+1]*p3;continue;}
+        const e=4*l,z=e+4*w;sum[c]+=d[e]*p0+d[e+4]*p1+d[z]*p2+d[z+4]*p3;sum[c+1]+=d[e+1]*p0+d[e+5]*p1+d[z+1]*p2+d[z+5]*p3;sum[c+2]+=d[e+2]*p0+d[e+6]*p1+d[z+2]*p2+d[z+6]*p3;}}
   }
-  // Mitjana de tot el que s’ha sumat: {w, h, rgb, n}
-  imatge(){const {w,h,rgb,pes,n}=this,o=new Float32Array(rgb.length);for(let i=0,j=0;i<pes.length;i++){const p=1/(pes[i]||1);o[j]=rgb[j++]*p;o[j]=rgb[j++]*p;o[j]=rgb[j++]*p;}return{w,h,rgb:o,n};}
+  // Cap on mirava la càmera a la primera imatge, segons els sensors de cada fotograma. Fent-ne la mitjana, el tremolor
+  // de la mà i el retard entre la imatge i els sensors queden compensats
+  apunta(cru,o){
+    if(!cru)return;const m=matriu(o),R=creu(cru.F,cru.U);
+    for(let i=0;i<3;i++){this.F[i]+=R[i]*m[2]+cru.U[i]*m[5]+cru.F[i]*m[8];this.U[i]+=R[i]*m[1]+cru.U[i]*m[4]+cru.F[i]*m[7];}
+  }
+  orientacio(){const u=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l);},F=u(this.F),d=prod(F,this.U);return{F,U:u(this.U.map((x,i)=>x-d*F[i]))};}
+  // Mitjana de tot el que s’ha sumat: {w, h, n} i rgb o, si només és la claror, g
+  imatge(){
+    const {w,h,sum,pes,n,clar}=this,o=new Float32Array(sum.length);
+    for(let i=0,j=0;i<pes.length;i++){const p=1/(pes[i]||1);if(clar)o[i]=sum[i]*p;else{o[j]=sum[j++]*p;o[j]=sum[j++]*p;o[j]=sum[j++]*p;}}
+    return clar?{w,h,n,g:o}:{w,h,n,rgb:o};
+  }
 }
 
 // ---------- Punts de llum ----------
 // Mesura fons i soroll per rajoles i busca-hi els punts. Els camps de cada punt: u, v; n, contrast; s, contrast en
 // sorolls; f, llum total; d, diàmetre; cel, si el voltant és llis com el cel; gran, si és una taca com la Lluna.
 // zen: on cau el zenit, per saber cap on és amunt a cada lloc de la imatge
-function analitza({w,h,rgb},zen=[0,1,0]){
-  const N=w*h,k=Math.max(w,h)/2,g=new Float32Array(N),b=new Float32Array(N),tmp=new Float32Array(N);
-  for(let i=0,j=0;i<N;i++,j+=3)g[i]=rgb[j]*.3+rgb[j+1]*.59+rgb[j+2]*.11;
+function analitza({w,h,rgb,g},zen=[0,1,0]){
+  const N=w*h,k=Math.max(w,h)/2,b=new Float32Array(N),tmp=new Float32Array(N);
+  if(!g){g=new Float32Array(N);for(let i=0,j=0;i<N;i++,j+=3)g[i]=rgb[j]*.3+rgb[j+1]*.59+rgb[j+2]*.11;}
   for(let y=0;y<h;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++)tmp[i]=(g[i-1]+g[i]+g[i+1])/3;
   for(let i=w;i<N-w;i++)b[i]=(tmp[i-w]+tmp[i]+tmp[i+w])/3;
   const t=Math.max(12,Math.round(k*.032)),nx=Math.floor(w/t),ny=Math.floor(h/t),fons=new Float32Array(nx*ny),soroll=new Float32Array(nx*ny),va=new Float32Array(t*t),di=new Float32Array(2*t*t);
@@ -299,9 +312,11 @@ function reconeix({cru,nord,cand,an,ini,fovs,quadrat,fix=[],dia,sobre}){
     s+=Math.log(z/LIMS.length+1e-30);
     const ll=par.filter(q=>!q.c.lluna&&q.p.f).map(q=>-2.5*Math.log10(q.p.f)-1.25*q.c.me),mi=ll.reduce((a,b)=>a+b,0)/(ll.length||1);
     return s+Math.max(0,ll.length-1)*.5-ll.reduce((a,x)=>a+Math.min(4,.5*((x-mi)/.9)**2),0);};
+  // Punts de partida: els més brillants i, si n’hi ha molts, els més aïllats, perquè les finestres solen anar juntes
+  const claus=[...punts.slice(0,22),...punts.slice(22).sort((a,b)=>a.dens-b.dens).slice(0,22)];
   for(const [k,fov] of (fovs||[ini.fov]).entries()){
     const i0=[ini.quadre,ini.incl,0,lfDe(fov)],pf=fovs?Math.log(k?.4/(fovs.length-1):.6):0,camp=Math.cos(Math.min(1.45,Math.atan(Math.hypot(mx,my)*Math.tan(fov*rad/2))+.1));
-    for(const a of fixos.length?fixos:sobre?[sobre]:punts.slice(0,44))for(const c of fixos.length?[a.c]:C){
+    for(const a of fixos.length?fixos:sobre?[sobre]:claus)for(const c of fixos.length?[a.c]:C){
       if(!fixos.length&&(c.me>3.4||!pot(c,a)))continue;
       let p=ancora(cru,nord,a,c.h,i0[3]);if(!p||Math.abs(p[1]-i0[1])>7||Math.abs(difAz(p[0],i0[0]))>(quadrat?40:60))continue;
       let m=mira(cru,nord,p),det=0;const L=C.filter(q=>prod(q.h,m.F)>camp);let par=casa(m,L,a,.012,fovs?.07:.025);
@@ -311,11 +326,13 @@ function reconeix({cru,nord,cand,an,ini,fovs,quadrat,fix=[],dia,sobre}){
       if(par.length>1){({p,det}=encaixa(cru,nord,par,p,i0,sg,2));m=mira(cru,nord,p);}
       sols.push({p,m,par,L,l:nota(m,L,p,det,par,i0,pf),i0,pf});}
   }
-  sols.sort((a,b)=>b.l-a.l);const dif=[];
-  // Poda: a les millors, treu els punts que hi encaixen pitjor que la casualitat
-  for(const s of sols.slice(0,12))if(s.l>sols[0].l-15)for(let v=0;v<4&&s.par.length>1;v++){let b=null;
-    for(const q of s.par.filter(q=>!fixos.includes(q)&&q.p!==sobre).map(q=>{const z=veu(s.m,q.h);return{q,e:z?Math.hypot(z[0]-q.u,z[1]-q.v):9};}).sort((x,y)=>y.e-x.e).slice(0,8).map(x=>x.q)){const par=s.par.filter(x=>x!==q),{p,det}=encaixa(cru,nord,par,s.p,s.i0,sg,2),m=mira(cru,nord,p),l=nota(m,s.L,p,det,par,s.i0,s.pf);if(l>(b||s).l)b={p,m,par,l};}
-    if(!b)break;Object.assign(s,b);}
+  sols.sort((a,b)=>b.l-a.l);const dif=[],vistes=[];
+  // Poda: treu els punts que hi encaixen pitjor que la casualitat. Un llum d’edifici que caigui per atzar a prop d’un
+  // astre pot enfonsar la solució bona, i per això es fa a totes les que miren a un lloc diferent, no només a les primeres
+  for(const s of sols){if(s.l<sols[0].l-40||vistes.length>=60)break;if(s.par.length<2||vistes.some(q=>Math.abs(difAz(q[0],s.p[0]))<.4&&Math.abs(q[1]-s.p[1])<.4&&Math.abs(q[3]-s.p[3])<.02))continue;vistes.push(s.p);
+    for(let v=0;v<4&&s.par.length>1;v++){let b=null;
+      for(const q of s.par.filter(q=>!fixos.includes(q)&&q.p!==sobre).map(q=>{const z=veu(s.m,q.h);return{q,e:z?Math.hypot(z[0]-q.u,z[1]-q.v):9};}).sort((x,y)=>y.e-x.e).slice(0,8).map(x=>x.q)){const par=s.par.filter(x=>x!==q),{p,det}=encaixa(cru,nord,par,s.p,s.i0,sg,2),m=mira(cru,nord,p),l=nota(m,s.L,p,det,par,s.i0,s.pf);if(l>(b||s).l)b={p,m,par,l};}
+      if(!b)break;Object.assign(s,b);}}
   sols.sort((a,b)=>b.l-a.l);
   if(sobre){const l=[];for(const s of sols){const q=s.par.find(q=>q.p===sobre);if(q&&!l.some(x=>x.o===q.c.o))l.push({o:q.c.o,e:Math.exp(Math.min(50,s.l+TOC)),dAz:difAz(s.p[0],ini.quadre),fov:2*Math.atan(Math.exp(-s.p[3]))/rad,suport:s.par.filter(x=>x!==q&&x.c.o.nom).sort((a,b)=>a.c.me-b.c.me).slice(0,3).map(x=>x.c.o)});}
     const z=l.reduce((t,x)=>t+x.e,1);return l.map(x=>({...x,p:x.e/z}));}
@@ -349,5 +366,27 @@ function mesAstres(an,r,cand){
     ocup.push([p.u,p.v]);out.push({o:c.o,c,h:c.h,u:p.u,v:p.v,p,feble:true});}
   return out;
 }
-return{Suma,analitza,aclareix,puntA,reconeix,mesAstres,zero,veu};
+// ---------- En directe ----------
+// Decideix què se’n pot dir de cada resultat quan n’arriba un cada pocs segons. Tantes repeticions donen més oportunitats
+// a la casualitat: per posar els noms cal més seguretat que amb una foto, o que el resultat es repeteixi. Un cop posats,
+// n’hi ha prou que hi encaixi; i per moure’ls gaire de lloc també s’ha de repetir, o ser del tot clar.
+class Seguidor{
+  constructor(){this.neteja();}
+  neteja(){this.ult=[];this.segur=false;this.fora=0;}
+  // s: solució de reconeix, o null; ara: {quadre, incl} del mapa; ca: cosinus de l’altura on es mira; hiSon: quants dels
+  // astres amb nom que s’haurien de veure (de) són on diu el mapa. Torna "si", "potser" o ""
+  jutja(s,ara,ca,hiSon=0,de=0){
+    const lluny=(a,b)=>Math.hypot(difAz(a.quadre,b.quadre)*ca,a.incl-b.incl),ll=s?.par.some(q=>q.c.lluna),va=()=>{
+      if(!s)return"";
+      const igual=this.ult.some(q=>q&&q.p>.9&&lluny(s,q)<1.5),bo=s.p>.95&&s.n>2||s.p>.98&&ll&&s.n>1,d=this.segur?lluny(s,ara):99;
+      if(d<3.5&&(s.p>.9&&(s.n>1||ll)||s.p>.6&&s.n>2)||d<9&&bo||s.p>.999&&s.n>4||igual&&s.p>.99&&(s.n>2||ll&&s.n>1))return"si";
+      return!this.segur&&(bo||(s.p>.6&&s.n>1||ll&&s.p>.9)&&this.ult.some(q=>q&&lluny(s,q)<1.5))?"potser":"";
+    },r=va();
+    this.ult=[s&&s.p>.6?{quadre:s.quadre,incl:s.incl,p:s.p}:null,...this.ult.slice(0,3)];
+    if(r==="si"){this.segur=true;this.fora=0;}
+    else if(this.segur&&de){this.fora=2*hiSon>=de?0:this.fora+(hiSon||de<2?1:2);if(this.fora>3){this.segur=false;this.fora=0;}}
+    return r;
+  }
+}
+return{Suma,analitza,aclareix,puntA,reconeix,mesAstres,zero,veu,mira,Seguidor};
 })();
