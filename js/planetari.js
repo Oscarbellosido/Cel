@@ -708,12 +708,14 @@ function nomsFoto(){
   for(const p of pri){
     // Prova tots els llocs del voltant, primer enganxat i després amb una ratlleta fins a l’estrella
     const [x,y]=posFoto(p),s=nomAstre(p.o)+(g.dubte?"?":""),w=G.measureText(s).width,m=grans.has(p)?16:9;let b=null;
+    // Trossets de la ratlleta entre la marca i el nom: no ha de travessar cap altre nom ni cap altra marca
+    const ratlla=(X,Y)=>{const X1=lim(x,X,X+w),Y1=lim(y,Y-8,Y+8),d=Math.hypot(X1-x,Y1-y)||1,o=[];for(let q=m*1.45;q<d-3;q+=3){const a=x+(X1-x)*q/d,c=y+(Y1-y)*q/d;o.push([a-2,c-2,a+2,c+2]);}return o;};
     for(const k of [0,14,28,42])for(const [i,[X,Y]] of [[x+m+4+k,y],[x-m-4-k-w,y],[x-w/2,y+m+11+k],[x-w/2,y-m-11-k],[x-4+k*.6,y+m+11+k*.6],[x+4-w-k*.6,y+m+11+k*.6],[x-4+k*.6,y-m-11-k*.6],[x+4-w-k*.6,y-m-11-k*.6]].entries()){
-      const c=[X-3,Y-10,X+w+3,Y+10];if(c[0]<ins.l+3||c[2]>W-3||c[1]<3||etiq.some(e=>xoquen(e,c)))continue;
+      const c=[X-3,Y-10,X+w+3,Y+10];if(c[0]<ins.l+3||c[2]>W-3||c[1]<3||etiq.some(e=>xoquen(e,c))||k&&ratlla(X,Y).some(q=>etiq.some(e=>xoquen(e,q))))continue;
       const n=k*1.2+i+petits.filter(e=>xoquen(e,c)).length*14;if(!b||n<b.n)b={n,X,Y,k,c};}
     if(!b){if(!triat(p)){pri.delete(p);grans.delete(p);continue;}b={X:lim(x+m+4,ins.l+6,W-w-6),Y:y,k:0};}
     const col=p.o===sel&&mode==="info"?"#ff8169":g.dubte?"#ffd9a0":"#b9f2cf";
-    if(b.k){const X=lim(x,b.X,b.X+w),Y=lim(y,b.Y-8,b.Y+8),d=Math.hypot(X-x,Y-y)||1;G.beginPath();G.moveTo(x+(X-x)*(m-2)/d,y+(Y-y)*(m-2)/d);G.lineTo(X,Y);G.lineWidth=1.2;G.strokeStyle=col;G.stroke();}
+    if(b.k){etiq.push(...ratlla(b.X,b.Y));const X=lim(x,b.X,b.X+w),Y=lim(y,b.Y-8,b.Y+8),d=Math.hypot(X-x,Y-y)||1;G.beginPath();G.moveTo(x+(X-x)*(m-2)/d,y+(Y-y)*(m-2)/d);G.lineTo(X,Y);G.lineWidth=1.2;G.strokeStyle=col;G.stroke();}
     text(s,b.X,b.Y,{mida:17,pes:700,col,sempre:true});r.add(p.o);g.noms.push({o:p.o,c:etiq.at(-1)});}
   return r;
 }
